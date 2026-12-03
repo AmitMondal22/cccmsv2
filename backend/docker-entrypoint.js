@@ -32,12 +32,16 @@ async function main() {
   try {
     await waitForDb();
 
+    // Ensure database schema/tables are created before checking users or seeding
+    console.log('🔄 Syncing database schema...');
+    await sequelize.sync({ alter: true });
+    console.log('✅ Database schema synced.');
+
     // Check if initial seeding is needed
     let userCount = 0;
     try {
       userCount = await User.count();
     } catch {
-      // Table doesn't exist yet, seed script will create columns & sync
       userCount = 0;
     }
 

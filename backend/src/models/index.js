@@ -87,6 +87,9 @@ CCMS.belongsTo(Ward, { foreignKey: 'ward_id', as: 'ward' });
 CCMS.hasMany(DCU, { foreignKey: 'ccms_id', as: 'dcus' });
 DCU.belongsTo(CCMS, { foreignKey: 'ccms_id', as: 'ccms' });
 
+CCMS.hasMany(Device, { foreignKey: 'ccms_id', as: 'ccmsDevices', constraints: false });
+Device.belongsTo(CCMS, { foreignKey: 'ccms_id', as: 'ccms', constraints: false });
+
 DCU.hasMany(Device, { foreignKey: 'dcu_id', as: 'dcuDevices', constraints: false });
 Device.belongsTo(DCU, { foreignKey: 'dcu_id', as: 'dcu', constraints: false });
 

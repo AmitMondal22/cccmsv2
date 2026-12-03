@@ -1,0 +1,261 @@
+.magik-login-page {
+  position: relative;
+  min-height: 100vh;
+  height: 100vh;
+  width: 100vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 24px;
+  box-sizing: border-box;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #0b1e4d;
+  background-size: 100% 100%;
+  background-position: center center;
+  background-repeat: no-repeat;
+}
+
+.magik-login-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(9, 26, 74, 0.25) 0%,
+    rgba(18, 57, 150, 0.52) 48%,
+    rgba(30, 64, 175, 0.85) 78%,
+    rgba(37, 99, 235, 0.92) 100%
+  );
+  z-index: 1;
+}
+
+.magik-login-container {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 1240px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 44px;
+  padding-right: 24px;
+}
+
+/* Center-Right White Card */
+.magik-login-card {
+  width: 100%;
+  max-width: 430px;
+  background: #ffffff;
+  border-radius: 26px;
+  padding: 32px 34px 0 34px;
+  box-shadow: 0 24px 60px rgba(4, 15, 48, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.magik-login-logo {
+  height: 96px;
+  width: auto;
+  max-width: 260px;
+  object-fit: contain;
+  margin-bottom: 14px;
+}
+
+.magik-login-pill {
+  background: linear-gradient(90deg, #06b6d4 0%, #2563eb 100%);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 18px;
+  border-radius: 999px;
+  letter-spacing: 0.2px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+.magik-login-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 6px 0;
+  letter-spacing: -0.02em;
+}
+
+.magik-login-title span {
+  color: #2563eb;
+}
+
+.magik-login-sub {
+  font-size: 12.5px;
+  color: #475569;
+  margin: 0 0 20px 0;
+  text-align: center;
+}
+
+.magik-login-error {
+  width: 100%;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 9px 12px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.magik-login-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.magik-field-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 6px;
+}
+
+.magik-input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.magik-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13.5px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+
+.magik-input:focus {
+  border-color: #38bdf8;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+}
+
+.magik-input::placeholder {
+  color: #94a3b8;
+}
+
+.magik-eye-btn {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+
+.magik-submit-btn {
+  width: 100%;
+  height: 46px;
+  margin-top: 4px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #0284c7 0%, #2563eb 100%);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.35);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.magik-submit-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.45);
+}
+
+.magik-submit-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.magik-card-skyline {
+  width: calc(100% + 52px);
+  margin: 14px -26px 0 -26px;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+/* Right Feature Highlights */
+.magik-features-col {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding-left: 8px;
+}
+
+.magik-feature-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: #ffffff;
+}
+
+.magik-feature-icon {
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+
+.magik-feature-label {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #f8fafc;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 980px) {
+  .magik-login-container {
+    justify-content: center;
+    padding-right: 0;
+  }
+  .magik-login-card {
+    width: 100%;
+    max-width: 420px;
+  }
+  .magik-features-col {
+    display: none;
+  }
+}
+

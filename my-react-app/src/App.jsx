@@ -29,8 +29,6 @@ import Wards from './pages/organization/Wards.jsx';
 import Streets from './pages/organization/Streets.jsx';
 import CCMSList from './pages/ccms/CCMSList.jsx';
 import CCMSDetail from './pages/ccms/CCMSDetail.jsx';
-import DCUList from './pages/dcu/DCUList.jsx';
-import DCUDetail from './pages/dcu/DCUDetail.jsx';
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
@@ -75,8 +73,6 @@ function App() {
                 {/* CCMS Network */}
                 <Route path="ccms"     element={<CCMSList />} />
                 <Route path="ccms/:id" element={<CCMSDetail />} />
-                <Route path="dcu"      element={<DCUList />} />
-                <Route path="dcu/:id"  element={<DCUDetail />} />
 
                 {/* Devices */}
                 <Route path="devices" element={<DeviceList />} />
@@ -105,7 +101,6 @@ function App() {
                 <Route path="reports/zone"        element={<Reports defaultType="zone" />} />
                 <Route path="reports/ward"        element={<Reports defaultType="ward" />} />
                 <Route path="reports/ccms"        element={<Reports defaultType="ccms" />} />
-                <Route path="reports/dcu"         element={<Reports defaultType="dcu" />} />
                 <Route path="reports/device"      element={<Reports defaultType="device_summary" />} />
                 <Route path="reports/energy"      element={<Reports defaultType="energy" />} />
                 <Route path="reports/billing"     element={<Reports defaultType="billing" />} />

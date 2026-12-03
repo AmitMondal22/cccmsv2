@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Map, FolderKanban, Building2, Globe,
   MapPin, Route, Cpu, Activity, Stethoscope, Bell, Zap,
@@ -9,6 +9,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import magikLogo from '../../assets/MAGIK_LIGHTING_transparent.png';
 
 // Direct top-level navigation items (no accordion submenu)
 const topNavItems = [
@@ -35,20 +36,7 @@ const accordionGroups = [
     title: 'CCMS Network',
     icon: Network,
     items: [
-      { to: '/ccms',                     icon: Network,   label: 'CCMS Stations' },
-      { to: '/ccms?view=control',        icon: Activity,  label: 'Station Control' },
-      { to: '/devices?hierarchy=ccms',   icon: Layers,    label: 'CCMS Devices' },
-      { to: '/energy?type=ccms',         icon: Zap,       label: 'CCMS Energy' },
-    ],
-  },
-  {
-    id: 'dcu',
-    title: 'DCU Concentrators',
-    icon: Server,
-    items: [
-      { to: '/dcu',                  icon: Server,      label: 'DCU Units' },
-      { to: '/dcu?view=devices',     icon: Cpu,         label: 'DCU Devices' },
-      { to: '/dcu?view=diagnostics', icon: Stethoscope, label: 'DCU Diagnostics' },
+      { to: '/ccms', icon: Network, label: 'CCMS Stations' },
     ],
   },
   {
@@ -56,11 +44,10 @@ const accordionGroups = [
     title: 'Devices & Telemetry',
     icon: Cpu,
     items: [
-      { to: '/devices',                  icon: Cpu,         label: 'All Devices' },
-      { to: '/devices?hierarchy=normal', icon: Layers,      label: 'Normal Devices' },
-      { to: '/devices/live',             icon: Activity,    label: 'Live Monitoring' },
-      { to: '/devices/diag',             icon: Stethoscope, label: 'Device Diagnostics' },
-      { to: '/fota',                     icon: Radio,       label: 'FOTA & Firmware' },
+      { to: '/devices',      icon: Cpu,         label: 'All Devices' },
+      { to: '/devices/live', icon: Activity,    label: 'Live Monitoring' },
+      { to: '/devices/diag', icon: Stethoscope, label: 'Device Diagnostics' },
+      { to: '/fota',         icon: Radio,       label: 'FOTA & Firmware' },
     ],
   },
   {
@@ -69,9 +56,8 @@ const accordionGroups = [
     icon: Bell,
     badgeKey: 'alerts',
     items: [
-      { to: '/alerts',             icon: AlertTriangle, label: 'Active Faults', badgeKey: 'alerts' },
-      { to: '/alerts?tab=history', icon: History,       label: 'Alert History' },
-      { to: '/alert-rules',        icon: Shield,        label: 'Alert Rules' },
+      { to: '/alerts',      icon: AlertTriangle, label: 'Active Faults', badgeKey: 'alerts' },
+      { to: '/alert-rules', icon: Shield,        label: 'Alert Rules' },
     ],
   },
   {
@@ -102,7 +88,6 @@ const accordionGroups = [
       { to: '/reports/zone',        icon: Building2,     label: 'Zone Reports' },
       { to: '/reports/ward',        icon: MapPin,        label: 'Ward Reports' },
       { to: '/reports/ccms',        icon: Network,       label: 'CCMS Reports' },
-      { to: '/reports/dcu',         icon: Server,        label: 'DCU Reports' },
       { to: '/reports/device',      icon: FileText,      label: 'Device Reports' },
       { to: '/reports/energy',      icon: Zap,           label: 'Energy Reports' },
       { to: '/reports/billing',     icon: BarChart3,     label: 'Billing Reports' },
@@ -196,11 +181,9 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
   // Accordion mode: ONLY ONE section is open and active at a time
   const [openSection, setOpenSection] = useState(activeSectionId);
 
-  // Auto-sync open accordion when route changes
+  // Auto-sync open accordion when route changes (close accordion if top-level route)
   useEffect(() => {
-    if (activeSectionId) {
-      setOpenSection(activeSectionId);
-    }
+    setOpenSection(activeSectionId || null);
   }, [activeSectionId]);
 
   // Handle section header click:
@@ -215,14 +198,29 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
 
   return (
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
-      {/* Brand Logo */}
-      <NavLink to="/" className="sidebar-logo" onClick={() => setOpenSection(null)}>
-        <div className="sidebar-logo-icon">T</div>
-        <div className="sidebar-logo-text">
-          <div className="sidebar-logo-title">TECHAVO</div>
-          <div className="sidebar-logo-sub">Street Light CCMS</div>
-        </div>
-      </NavLink>
+      {/* Brand Logo (Centered) */}
+      <Link
+        to="/"
+        className="sidebar-logo"
+        onClick={() => setOpenSection(null)}
+        style={{
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: collapsed ? '12px 6px' : '14px 16px',
+        }}
+      >
+        <img
+          src={magikLogo}
+          alt="Magik Lighting"
+          style={{
+            height: collapsed ? 28 : 44,
+            width: 'auto',
+            maxWidth: collapsed ? 40 : 175,
+            objectFit: 'contain',
+            display: 'block',
+          }}
+        />
+      </Link>
 
       {/* Navigation */}
       <nav className="sidebar-nav">
@@ -231,7 +229,7 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
           const Icon = item.icon;
           const active = item.to === activeTo;
           return (
-            <NavLink
+            <Link
               key={item.to}
               to={item.to}
               className={`nav-item ${active ? 'active' : ''}`}
@@ -242,7 +240,7 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
                 <Icon size={16} />
               </span>
               <span className="nav-item-label">{item.label}</span>
-            </NavLink>
+            </Link>
           );
         })}
 
@@ -252,7 +250,7 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
         {accordionGroups.map((group) => {
           const GroupIcon = group.icon;
           const isOpen = openSection === group.id;
-          const hasActiveItem = group.items.some(item => item.to === activeTo);
+          const hasActiveItem = group.id === activeSectionId;
           const groupBadge = group.badgeKey === 'alerts' && alertCount > 0 ? alertCount : null;
 
           return (
@@ -285,7 +283,7 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
                   const badge = item.badgeKey === 'alerts' && alertCount > 0 ? alertCount : null;
 
                   return (
-                    <NavLink
+                    <Link
                       key={item.to}
                       to={item.to}
                       className={`nav-sub-item ${active ? 'active' : ''}`}
@@ -296,7 +294,7 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
                       {badge && (
                         <span className="nav-badge">{badge > 99 ? '99+' : badge}</span>
                       )}
-                    </NavLink>
+                    </Link>
                   );
                 })}
               </div>

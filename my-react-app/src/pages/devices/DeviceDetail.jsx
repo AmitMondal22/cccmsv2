@@ -2,9 +2,11 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   getDevice, getDeviceTelemetry, getDeviceDiagnostics,
-  controlDevice, pingDevice,
+  controlDevice, pingDevice, updateDevice,
   getFaultConfig, saveFaultConfig, restoreFaultDefaults, resetFaultBaseline,
 } from '../../api/device.api.js';
+import { getCCMSList } from '../../api/ccms.api.js';
+import { getStreets } from '../../api/organization.api.js';
 import {
   checkFotaUpdates, triggerSingleDeviceFota, uploadFirmwareBinary,
   createFirmwareRelease, getFirmwareReleases
@@ -19,7 +21,7 @@ import {
   Calendar, FileText, AlertTriangle, Plus, Eye, Radio, Sparkles,
   Sliders, SlidersHorizontal, Save, RotateCcw, Undo2, BarChart3,
   BrainCircuit, Repeat, ClipboardList, X, AlertCircle, UploadCloud,
-  ArrowUpCircle, Layers, Cpu, Check, Languages
+  ArrowUpCircle, Layers, Cpu, Check, Languages, Pencil
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -70,6 +72,81 @@ export default function DeviceDetail() {
     problem_type: 'lamp_fault',
   });
   const [savingTicket, setSavingTicket] = useState(false);
+
+  // Edit Device Modal
+  const [editModal, setEditModal] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    serial_number: '',
+    device_model: '',
+    status: 'active',
+    assignment_mode: 'ilm',
+    ccms_id: '',
+    phase: 'R',
+    street_id: '',
+    rated_voltage: 230,
+    rated_power: 60,
+    latitude: '',
+    longitude: '',
+  });
+  const [ccmsOptions, setCcmsOptions] = useState([]);
+  const [streetOptions, setStreetOptions] = useState([]);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  const openEditModal = async () => {
+    if (!device) return;
+    setEditError('');
+    const currentCcmsId = device.ccms_id || device.dcu?.ccms_id || '';
+    setEditForm({
+      name: device.name || '',
+      serial_number: device.serial_number || '',
+      device_model: device.device_model || 'TLX-3000',
+      status: device.status || 'active',
+      assignment_mode: currentCcmsId ? 'ccms' : 'ilm',
+      ccms_id: currentCcmsId ? String(currentCcmsId) : '',
+      phase: device.phase || 'R',
+      street_id: device.street_id ? String(device.street_id) : '',
+      rated_voltage: device.rated_voltage ?? 230,
+      rated_power: device.rated_power ?? 60,
+      latitude: device.latitude ?? '',
+      longitude: device.longitude ?? '',
+    });
+    setEditModal(true);
+    try {
+      const [ccmsRes, stRes] = await Promise.all([getCCMSList(), getStreets()]);
+      setCcmsOptions(Array.isArray(ccmsRes.data) ? ccmsRes.data : []);
+      setStreetOptions(Array.isArray(stRes.data) ? stRes.data : []);
+    } catch {}
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    setEditError('');
+    setSavingEdit(true);
+    try {
+      const isCcms = editForm.assignment_mode === 'ccms' && editForm.ccms_id;
+      await updateDevice(id, {
+        name: editForm.name.trim(),
+        serial_number: editForm.serial_number.trim(),
+        device_model: editForm.device_model.trim(),
+        status: editForm.status,
+        ccms_id: isCcms ? parseInt(editForm.ccms_id) : null,
+        phase: isCcms ? editForm.phase : null,
+        street_id: editForm.street_id ? parseInt(editForm.street_id) : null,
+        rated_voltage: editForm.rated_voltage,
+        rated_power: editForm.rated_power,
+        latitude: editForm.latitude,
+        longitude: editForm.longitude,
+      });
+      setEditModal(false);
+      await loadAll();
+    } catch (err) {
+      setEditError(err.response?.data?.error || err.message || 'Failed to update device');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   // Fault Config state
   const [faultCfgData, setFaultCfgData] = useState(null);   // { defaults, effective, saved }
@@ -542,6 +619,14 @@ export default function DeviceDetail() {
         </div>
 
         <div className="device-hero-status" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          {/* Edit Device Action */}
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={openEditModal}
+          >
+            <Pencil size={14} /> Edit Device
+          </button>
+
           {/* Work Order Action */}
           <button
             className="btn btn-secondary btn-sm"
@@ -1841,6 +1926,194 @@ export default function DeviceDetail() {
                 disabled={resolvingAlert || !resolutionNotes.trim()}
               >
                 {resolvingAlert ? 'Resolving...' : 'Resolve Alert'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* ── Edit Device Modal ── */}
+      {editModal && (
+        <Modal
+          title={`Edit Device — ${device.uid}`}
+          open={editModal}
+          onClose={() => setEditModal(false)}
+          size="lg"
+        >
+          <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {editError && (
+              <div style={{ padding: '8px 12px', borderRadius: 6, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef4444', color: '#ef4444', fontSize: 12 }}>
+                {editError}
+              </div>
+            )}
+
+            <div className="form-grid">
+              <div className="form-group">
+                <label className="form-label">Device Name *</label>
+                <input
+                  className="form-input"
+                  value={editForm.name}
+                  onChange={e => setEditForm(p => ({ ...p, name: e.target.value }))}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Serial Number</label>
+                <input
+                  className="form-input"
+                  value={editForm.serial_number}
+                  onChange={e => setEditForm(p => ({ ...p, serial_number: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="form-grid">
+              <div className="form-group">
+                <label className="form-label">Hardware Model</label>
+                <input
+                  className="form-input"
+                  value={editForm.device_model}
+                  onChange={e => setEditForm(p => ({ ...p, device_model: e.target.value }))}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Operational Status</label>
+                <select
+                  className="form-select"
+                  value={editForm.status}
+                  onChange={e => setEditForm(p => ({ ...p, status: e.target.value }))}
+                >
+                  <option value="active">Active</option>
+                  <option value="maintenance">Maintenance</option>
+                  <option value="decommissioned">Decommissioned</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 2-Type Network Assignment */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 12, background: 'var(--bg-secondary)' }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8 }}>
+                Device Type &amp; Network Assignment
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setEditForm(p => ({ ...p, assignment_mode: 'ilm', ccms_id: '' }))}
+                  style={{
+                    padding: '9px 12px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
+                    border: editForm.assignment_mode === 'ilm' ? '2px solid #10b981' : '1px solid var(--border)',
+                    background: editForm.assignment_mode === 'ilm' ? 'rgba(16,185,129,0.1)' : 'var(--bg-card)',
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>Individual Light (ILM)</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Standalone street light</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditForm(p => ({ ...p, assignment_mode: 'ccms', ccms_id: p.ccms_id || ccmsOptions[0]?.id || '' }))}
+                  style={{
+                    padding: '9px 12px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
+                    border: editForm.assignment_mode === 'ccms' ? '2px solid var(--brand)' : '1px solid var(--border)',
+                    background: editForm.assignment_mode === 'ccms' ? 'rgba(99,102,241,0.1)' : 'var(--bg-card)',
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>Under 3-Phase CCMS</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Assign to Phase R / Y / B</div>
+                </button>
+              </div>
+
+              {editForm.assignment_mode === 'ccms' && (
+                <div className="form-grid" style={{ marginTop: 12 }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">CCMS Station</label>
+                    <select
+                      className="form-select"
+                      value={editForm.ccms_id}
+                      onChange={e => setEditForm(p => ({ ...p, ccms_id: e.target.value }))}
+                      required
+                    >
+                      <option value="">Select CCMS...</option>
+                      {ccmsOptions.map(c => <option key={c.id} value={c.id}>{c.name} ({c.uid})</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">3-Phase Line</label>
+                    <select
+                      className="form-select"
+                      value={editForm.phase}
+                      onChange={e => setEditForm(p => ({ ...p, phase: e.target.value }))}
+                    >
+                      <option value="R">Phase R (Red)</option>
+                      <option value="Y">Phase Y (Yellow)</option>
+                      <option value="B">Phase B (Blue)</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="form-grid">
+              <div className="form-group">
+                <label className="form-label">Street / Area</label>
+                <select
+                  className="form-select"
+                  value={editForm.street_id}
+                  onChange={e => setEditForm(p => ({ ...p, street_id: e.target.value }))}
+                >
+                  <option value="">None / Unassigned</option>
+                  {streetOptions.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Rated Power (W)</label>
+                <input
+                  type="number"
+                  className="form-input"
+                  value={editForm.rated_power}
+                  onChange={e => setEditForm(p => ({ ...p, rated_power: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="form-grid">
+              <div className="form-group">
+                <label className="form-label">Rated Voltage (V)</label>
+                <input
+                  type="number"
+                  className="form-input"
+                  value={editForm.rated_voltage}
+                  onChange={e => setEditForm(p => ({ ...p, rated_voltage: e.target.value }))}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">GPS Latitude / Longitude</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    className="form-input"
+                    placeholder="Latitude"
+                    value={editForm.latitude}
+                    onChange={e => setEditForm(p => ({ ...p, latitude: e.target.value }))}
+                  />
+                  <input
+                    type="number"
+                    step="0.000001"
+                    className="form-input"
+                    placeholder="Longitude"
+                    value={editForm.longitude}
+                    onChange={e => setEditForm(p => ({ ...p, longitude: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditModal(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={savingEdit}>
+                {savingEdit ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>

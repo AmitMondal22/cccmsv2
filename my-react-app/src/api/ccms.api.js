@@ -11,4 +11,8 @@ export const getCCMSEnergySummary = (id, params) => client.get(`/ccms/${id}/ener
 export const getCCMSReconciliation = (id, params) => client.get(`/ccms/${id}/reconciliation`, { params });
 export const getCCMSActivity = (id) => client.get(`/ccms/${id}/activity`);
 export const getCCMSHierarchy = (id) => client.get(`/ccms/${id}/hierarchy`);
+export const getAvailableCCMSDevices = (id) => client.get(`/ccms/${id}/available-devices`);
+export const addDeviceToCCMS = (id, data) => client.post(`/ccms/${id}/devices`, data);
+export const updateCCMSDevicePhase = (id, deviceId, phase) => client.put(`/ccms/${id}/devices/${deviceId}/phase`, { phase });
+export const removeDeviceFromCCMS = (id, deviceId) => client.delete(`/ccms/${id}/devices/${deviceId}`);
 

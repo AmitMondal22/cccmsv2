@@ -18,6 +18,11 @@ export default async function ccmsRoutes(fastify, opts) {
           include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city' }] }],
         },
         {
+          model: Device,
+          as: 'ccmsDevices',
+          attributes: ['id', 'phase', 'status', 'connectivity_status', 'light_status'],
+        },
+        {
           model: DCU,
           as: 'dcus',
           attributes: ['id', 'name', 'status', 'connectivity_status'],
@@ -36,7 +41,14 @@ export default async function ccmsRoutes(fastify, opts) {
     // Enrich each CCMS with aggregated stats (total devices, active faults, today's kWh)
     const enriched = await Promise.all(list.map(async (c) => {
       const cJson = c.toJSON();
-      const allDevices = (cJson.dcus || []).flatMap(d => d.dcuDevices || []);
+      const seenIds = new Set();
+      const allDevices = [];
+      for (const dev of [...(cJson.ccmsDevices || []), ...(cJson.dcus || []).flatMap(d => d.dcuDevices || [])]) {
+        if (!seenIds.has(dev.id)) {
+          seenIds.add(dev.id);
+          allDevices.push(dev);
+        }
+      }
       const totalDevices = allDevices.length;
       const onlineDevices = allDevices.filter(d => d.connectivity_status === 'online').length;
 
@@ -90,6 +102,11 @@ export default async function ccmsRoutes(fastify, opts) {
           include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city' }] }],
         },
         {
+          model: Device,
+          as: 'ccmsDevices',
+          include: [{ model: DeviceLatestState, as: 'latestState' }],
+        },
+        {
           model: DCU,
           as: 'dcus',
           include: [
@@ -115,20 +132,31 @@ export default async function ccmsRoutes(fastify, opts) {
     // Categorize devices by Phase (R, Y, B)
     const devicesByPhase = { R: [], Y: [], B: [], unassigned: [] };
     const allDevices = [];
+    const seenDeviceIds = new Set();
+
+    const addDevToPhase = (dev, sourceName, dcuUid = null) => {
+      if (seenDeviceIds.has(dev.id)) return;
+      seenDeviceIds.add(dev.id);
+      const enrichedDev = {
+        ...dev,
+        dcu_name: sourceName,
+        dcu_uid: dcuUid,
+        phase: dev.phase || 'R',
+      };
+      allDevices.push(enrichedDev);
+      if (enrichedDev.phase === 'R') devicesByPhase.R.push(enrichedDev);
+      else if (enrichedDev.phase === 'Y') devicesByPhase.Y.push(enrichedDev);
+      else if (enrichedDev.phase === 'B') devicesByPhase.B.push(enrichedDev);
+      else devicesByPhase.unassigned.push(enrichedDev);
+    };
+
+    (cJson.ccmsDevices || []).forEach(dev => {
+      addDevToPhase(dev, `CCMS Phase ${dev.phase || 'R'} Direct`);
+    });
 
     (cJson.dcus || []).forEach(dcu => {
       (dcu.dcuDevices || []).forEach(dev => {
-        const enrichedDev = {
-          ...dev,
-          dcu_name: dcu.name,
-          dcu_uid: dcu.uid,
-          phase: dev.phase || 'R',
-        };
-        allDevices.push(enrichedDev);
-        if (enrichedDev.phase === 'R') devicesByPhase.R.push(enrichedDev);
-        else if (enrichedDev.phase === 'Y') devicesByPhase.Y.push(enrichedDev);
-        else if (enrichedDev.phase === 'B') devicesByPhase.B.push(enrichedDev);
-        else devicesByPhase.unassigned.push(enrichedDev);
+        addDevToPhase(dev, dcu.name, dcu.uid);
       });
     });
 
@@ -582,6 +610,11 @@ export default async function ccmsRoutes(fastify, opts) {
           include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city' }] }],
         },
         {
+          model: Device,
+          as: 'ccmsDevices',
+          include: [{ model: DeviceLatestState, as: 'latestState' }],
+        },
+        {
           model: DCU,
           as: 'dcus',
           include: [
@@ -618,34 +651,48 @@ export default async function ccmsRoutes(fastify, opts) {
     const pY = +(vY * iY * pfY / 1000).toFixed(2);
     const pB = +(vB * iB * pfB / 1000).toFixed(2);
 
-    // Extract actual devices from DCUs
+    // Extract actual devices directly under CCMS and from legacy DCUs
     const phaseBuckets = { R: [], Y: [], B: [] };
+    const seenHierarchyIds = new Set();
+
+    const pushHierarchyDev = (dev, idx, circuitLabel, dcuId = null) => {
+      if (seenHierarchyIds.has(dev.id)) return;
+      seenHierarchyIds.add(dev.id);
+      const p = (dev.phase && ['R', 'Y', 'B'].includes(dev.phase)) ? dev.phase : (['R', 'Y', 'B'][idx % 3]);
+      const state = dev.latestState || {};
+      phaseBuckets[p].push({
+        id: dev.id,
+        uid: dev.uid || `DEV-${p}-${String(dev.id).padStart(3, '0')}`,
+        name: dev.name || `Light Pole #${dev.id}`,
+        pole_number: `P-${p}-${dev.id}`,
+        phase: p,
+        ccms_id: ccms.id,
+        dcu_id: dcuId,
+        dcu_name: circuitLabel || `Phase ${p} Feeder Line`,
+        status: dev.status || 'active',
+        connectivity_status: dev.connectivity_status || 'online',
+        light_status: dev.light_status || (ccms[`phase_${p.toLowerCase()}_state`] ? 'on' : 'off'),
+        health_status: dev.health_status || 'normal',
+        wattage: parseFloat(dev.rated_power) || 70,
+        dim_level: state.dimming_level ?? ccms.dim_level ?? 100,
+        voltage: state.voltage != null ? parseFloat(state.voltage) : +(p === 'R' ? vR : p === 'Y' ? vY : vB).toFixed(1),
+        current: state.current != null ? parseFloat(state.current) : +((p === 'R' ? iR : p === 'Y' ? iY : iB) / 12).toFixed(2),
+        power_w: state.real_power != null ? parseFloat(state.real_power) : (parseFloat(dev.rated_power) || 70),
+        power_factor: state.pf != null ? parseFloat(state.pf) : (p === 'R' ? pfR : p === 'Y' ? pfY : pfB),
+        last_seen: dev.last_seen || new Date().toISOString(),
+        latitude: dev.latitude || ccms.latitude,
+        longitude: dev.longitude || ccms.longitude,
+      });
+    };
+
+    (cJson.ccmsDevices || []).forEach((dev, idx) => {
+      const p = (dev.phase && ['R', 'Y', 'B'].includes(dev.phase)) ? dev.phase : (['R', 'Y', 'B'][idx % 3]);
+      pushHierarchyDev(dev, idx, `CCMS Direct — Phase ${p}`, null);
+    });
+
     (cJson.dcus || []).forEach((dcu) => {
       (dcu.dcuDevices || []).forEach((dev, idx) => {
-        const p = (dev.phase && ['R', 'Y', 'B'].includes(dev.phase)) ? dev.phase : (['R', 'Y', 'B'][idx % 3]);
-        const state = dev.latestState || {};
-        phaseBuckets[p].push({
-          id: dev.id,
-          uid: dev.uid || `DEV-${p}-${String(dev.id).padStart(3, '0')}`,
-          name: dev.name || `Light Pole #${dev.id}`,
-          pole_number: `P-${p}-${dev.id}`,
-          phase: p,
-          dcu_id: dcu.id,
-          dcu_name: dcu.name,
-          status: dev.status || 'active',
-          connectivity_status: dev.connectivity_status || 'online',
-          light_status: dev.light_status || (ccms[`phase_${p.toLowerCase()}_state`] ? 'on' : 'off'),
-          health_status: dev.health_status || 'normal',
-          wattage: parseFloat(dev.rated_power) || 70,
-          dim_level: state.dimming_level ?? ccms.dim_level ?? 100,
-          voltage: state.voltage != null ? parseFloat(state.voltage) : +(p === 'R' ? vR : p === 'Y' ? vY : vB).toFixed(1),
-          current: state.current != null ? parseFloat(state.current) : +((p === 'R' ? iR : p === 'Y' ? iY : iB) / 12).toFixed(2),
-          power_w: state.active_power != null ? parseFloat(state.active_power) : (parseFloat(dev.rated_power) || 70),
-          power_factor: state.power_factor != null ? parseFloat(state.power_factor) : (p === 'R' ? pfR : p === 'Y' ? pfY : pfB),
-          last_seen: dev.last_seen || new Date().toISOString(),
-          latitude: dev.latitude || ccms.latitude,
-          longitude: dev.longitude || ccms.longitude,
-        });
+        pushHierarchyDev(dev, idx, dcu.name, dcu.id);
       });
     });
 
@@ -764,6 +811,122 @@ export default async function ccmsRoutes(fastify, opts) {
       },
       phases: [phaseR, phaseY, phaseB],
     };
+  });
+
+  // ── Available ILM Devices (not yet assigned to this CCMS) ────────
+  fastify.get('/:id/available-devices', { preHandler: [fastify.authenticate] }, async (req) => {
+    const { id } = req.params;
+    const devices = await Device.findAll({
+      where: {
+        [Op.or]: [
+          { ccms_id: null },
+          { ccms_id: { [Op.ne]: parseInt(id) } },
+        ],
+      },
+      include: [{ model: DeviceLatestState, as: 'latestState' }],
+      order: [['uid', 'ASC']],
+    });
+    return devices;
+  });
+
+  // ── Add / Map ILM Light(s) Directly Under 3-Phase CCMS ───────────
+  fastify.post('/:id/devices', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const ccms = await CCMS.findByPk(req.params.id);
+    if (!ccms) return reply.status(404).send({ error: 'CCMS not found' });
+
+    const { mode = 'assign', device_id, device_ids, phase = 'R', uid, name, rated_power, rated_voltage } = req.body || {};
+    const validPhase = ['R', 'Y', 'B'].includes(String(phase).toUpperCase()) ? String(phase).toUpperCase() : 'R';
+
+    if (mode === 'create') {
+      if (!uid || !String(uid).trim()) {
+        return reply.status(400).send({ error: 'ILM Device UID is required' });
+      }
+      const cleanUid = String(uid).trim().toUpperCase();
+      const existing = await Device.findOne({ where: { uid: cleanUid } });
+      if (existing) {
+        return reply.status(400).send({ error: `Device with UID '${cleanUid}' already exists` });
+      }
+
+      const newDevice = await Device.create({
+        uid: cleanUid,
+        name: name ? String(name).trim() : `ILM-${cleanUid}`,
+        serial_number: `SN-${cleanUid}`,
+        ccms_id: ccms.id,
+        phase: validPhase,
+        device_type: 'ilm',
+        latitude: ccms.latitude || 22.5535,
+        longitude: ccms.longitude || 88.3518,
+        device_model: 'TLX-3000-ILM',
+        firmware_version: '2.1.0',
+        rated_voltage: rated_voltage ? parseFloat(rated_voltage) : 230,
+        rated_power: rated_power ? parseFloat(rated_power) : 60,
+        status: 'active',
+        connectivity_status: 'offline',
+        light_status: ccms[`phase_${validPhase.toLowerCase()}_state`] ? 'on' : 'off',
+        health_status: 'normal',
+      });
+
+      await DeviceLatestState.create({
+        device_id: newDevice.id,
+        voltage: 0,
+        current: 0,
+        real_power: 0,
+        pf: 0,
+        kwh: 0,
+        run_hours: 0,
+        frequency: 50.0,
+        light_status: 0,
+        relay_status: 0,
+        fault: 0,
+      });
+
+      return { success: true, device: newDevice, message: `ILM ${cleanUid} created under ${ccms.name} (Phase ${validPhase})` };
+    }
+
+    // Assign existing ILM device(s)
+    const idsToMap = Array.isArray(device_ids) && device_ids.length > 0
+      ? device_ids.map(Number)
+      : (device_id ? [Number(device_id)] : []);
+
+    if (idsToMap.length === 0) {
+      return reply.status(400).send({ error: 'Select at least one ILM device to add under CCMS' });
+    }
+
+    await Device.update(
+      { ccms_id: ccms.id, phase: validPhase },
+      { where: { id: idsToMap } }
+    );
+
+    return {
+      success: true,
+      count: idsToMap.length,
+      phase: validPhase,
+      message: `${idsToMap.length} ILM light(s) mapped to ${ccms.name} (Phase ${validPhase})`,
+    };
+  });
+
+  // ── Update ILM Device Phase (R / Y / B) under CCMS ───────────────
+  fastify.put('/:id/devices/:deviceId/phase', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const { id, deviceId } = req.params;
+    const { phase } = req.body || {};
+    const validPhase = ['R', 'Y', 'B'].includes(String(phase).toUpperCase()) ? String(phase).toUpperCase() : null;
+    if (!validPhase) return reply.status(400).send({ error: 'Phase must be R, Y, or B' });
+
+    const device = await Device.findByPk(deviceId);
+    if (!device) return reply.status(404).send({ error: 'Device not found' });
+
+    await device.update({ ccms_id: parseInt(id), phase: validPhase });
+    return { success: true, device_id: device.id, phase: validPhase };
+  });
+
+  // ── Unmap ILM Device from CCMS (returns to standalone ILM) ───────
+  fastify.delete('/:id/devices/:deviceId', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const { deviceId } = req.params;
+    const device = await Device.findByPk(deviceId);
+    if (!device) return reply.status(404).send({ error: 'Device not found' });
+
+    await device.update({ ccms_id: null, dcu_id: null, phase: null });
+    return { success: true, message: `Device ${device.uid} unmapped from CCMS` };
   });
 }
 

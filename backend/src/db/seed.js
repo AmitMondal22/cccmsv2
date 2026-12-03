@@ -11,6 +11,8 @@ import {
 async function seed() {
   try {
     await sequelize.authenticate();
+    // Ensure all tables exist before running column alterations
+    await sequelize.sync({ alter: true });
     // Add columns if not already present
     await sequelize.query(`
       ALTER TABLE devices ADD COLUMN IF NOT EXISTS phase VARCHAR(10);
@@ -20,7 +22,6 @@ async function seed() {
       ALTER TABLE ccms ADD COLUMN IF NOT EXISTS energy_rate_kwh NUMERIC(8,2) DEFAULT 8.50;
       ALTER TABLE ccms ADD COLUMN IF NOT EXISTS billing_start_day INTEGER DEFAULT 1;
     `);
-    await sequelize.sync({ alter: false });
     console.log('✅ DB connected and verified');
 
     // ── Clean up existing old test data

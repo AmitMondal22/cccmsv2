@@ -6,7 +6,7 @@ import {
   Activity, ShieldAlert, Power, Layers,
   DollarSign, ArrowUpRight, SlidersHorizontal,
   Settings, History, Building2, Check, ShieldCheck, Cpu, Lightbulb,
-  Network, GitBranch
+  Network, GitBranch, Plus, Trash2
 } from 'lucide-react';
 import Modal from '../../components/common/Modal.jsx';
 import CCMSActivityLog from '../../components/ccms/CCMSActivityLog.jsx';
@@ -21,7 +21,11 @@ import {
   getCCMSEnergySummary,
   getCCMSReconciliation,
   getCCMSActivity,
-  getCCMSHierarchy
+  getCCMSHierarchy,
+  getAvailableCCMSDevices,
+  addDeviceToCCMS,
+  updateCCMSDevicePhase,
+  removeDeviceFromCCMS
 } from '../../api/ccms.api.js';
 
 const TABS = [
@@ -337,6 +341,84 @@ export default function CCMSDetail() {
     setLoading(false);
   }, [id]);
 
+  // ── Add / Map ILM Light under 3-Phase CCMS State & Handlers ──────────
+  const [ilmModalOpen, setIlmModalOpen] = useState(false);
+  const [ilmMode, setIlmMode] = useState('assign'); // 'assign' | 'create'
+  const [availableIlms, setAvailableIlms] = useState([]);
+  const [selectedIlmIds, setSelectedIlmIds] = useState([]);
+  const [targetPhase, setTargetPhase] = useState('R');
+  const [newIlmForm, setNewIlmForm] = useState({ uid: '', name: '', rated_power: 60, rated_voltage: 230 });
+  const [savingIlm, setSavingIlm] = useState(false);
+  const [ilmError, setIlmError] = useState('');
+  const [ilmSuccess, setIlmSuccess] = useState('');
+
+  const openAddIlmModal = async (defaultPhase = 'R') => {
+    setIlmError('');
+    setIlmSuccess('');
+    setSelectedIlmIds([]);
+    setTargetPhase(defaultPhase);
+    setNewIlmForm({ uid: '', name: '', rated_power: 60, rated_voltage: 230 });
+    setIlmModalOpen(true);
+    try {
+      const r = await getAvailableCCMSDevices(id);
+      setAvailableIlms(Array.isArray(r.data) ? r.data : []);
+    } catch {
+      setAvailableIlms([]);
+    }
+  };
+
+  const handleSaveIlmToCCMS = async (e) => {
+    e.preventDefault();
+    setIlmError('');
+    setIlmSuccess('');
+    setSavingIlm(true);
+    try {
+      if (ilmMode === 'create') {
+        const res = await addDeviceToCCMS(id, {
+          mode: 'create',
+          phase: targetPhase,
+          uid: newIlmForm.uid,
+          name: newIlmForm.name,
+          rated_power: newIlmForm.rated_power,
+          rated_voltage: newIlmForm.rated_voltage,
+        });
+        setIlmSuccess(res.data?.message || 'ILM light created under CCMS!');
+      } else {
+        if (selectedIlmIds.length === 0) {
+          setIlmError('Please select at least one ILM light.');
+          setSavingIlm(false);
+          return;
+        }
+        const res = await addDeviceToCCMS(id, {
+          mode: 'assign',
+          device_ids: selectedIlmIds,
+          phase: targetPhase,
+        });
+        setIlmSuccess(res.data?.message || 'ILM lights mapped to CCMS!');
+      }
+      await Promise.all([loadCCMS(), loadHierarchy()]);
+      setTimeout(() => setIlmModalOpen(false), 600);
+    } catch (err) {
+      setIlmError(err.response?.data?.error || err.message || 'Failed to add ILM light');
+    } finally {
+      setSavingIlm(false);
+    }
+  };
+
+  const handleChangeIlmPhase = async (deviceId, newPhase) => {
+    try {
+      await updateCCMSDevicePhase(id, deviceId, newPhase);
+      await Promise.all([loadCCMS(), loadHierarchy()]);
+    } catch {}
+  };
+
+  const handleRemoveIlmFromCCMS = async (deviceId) => {
+    try {
+      await removeDeviceFromCCMS(id, deviceId);
+      await Promise.all([loadCCMS(), loadHierarchy()]);
+    } catch {}
+  };
+
   const loadTelemetry = useCallback(async () => {
     try {
       const r = await getCCMSTelemetry(id, { limit: 40 });
@@ -623,6 +705,13 @@ export default function CCMSDetail() {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button
+            className="btn btn-primary"
+            onClick={() => openAddIlmModal('R')}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#10b981', borderColor: '#10b981' }}
+          >
+            <Plus size={14} /> Add ILM Light
+          </button>
+          <button
             className="btn btn-secondary"
             onClick={() => { loadCCMS(); loadHierarchy(); loadTelemetry(); loadEnergy(); loadRecon(); loadActivity(); }}
             style={{ display: 'flex', alignItems: 'center', gap: 6 }}
@@ -872,13 +961,38 @@ export default function CCMSDetail() {
 
       {/* TAB 2: PHASE & DEVICE HIERARCHY */}
       {tab === 'hierarchy' && (
-        <CCMSPhaseHierarchy
-          hierarchyData={hierarchy}
-          loading={loadingHierarchy}
-          onRefresh={loadHierarchy}
-          onTogglePhase={handleTogglePhase}
-          executing={executing}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ ...cardStyle, padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)' }}>
+                3-Phase CCMS &rarr; ILM Light Hierarchy
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                Add Individual Light Monitoring (ILM) fixtures directly under Phase R, Phase Y, or Phase B of {ccms.name}.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {['R', 'Y', 'B'].map(p => (
+                <button
+                  key={p}
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => openAddIlmModal(p)}
+                  style={{ borderColor: PHASE_COLORS[p].bd, color: PHASE_COLORS[p].tx, fontWeight: 700 }}
+                >
+                  <Plus size={12} /> Add to Phase {p}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <CCMSPhaseHierarchy
+            hierarchyData={hierarchy}
+            loading={loadingHierarchy}
+            onRefresh={loadHierarchy}
+            onTogglePhase={handleTogglePhase}
+            executing={executing}
+          />
+        </div>
       )}
 
       {/* TAB 3: DASHBOARD / OVERVIEW */}
@@ -984,8 +1098,17 @@ export default function CCMSDetail() {
               ))}
             </div>
 
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Showing {displayedDevices.length} Connected Streetlights
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Showing {displayedDevices.length} Connected ILM Lights
+              </span>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => openAddIlmModal(phaseFilter === 'ALL' ? 'R' : phaseFilter)}
+                style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+              >
+                <Plus size={13} /> Add ILM Light
+              </button>
             </div>
           </div>
 
@@ -1000,12 +1123,13 @@ export default function CCMSDetail() {
                     <th style={{ padding: '12px 16px' }}>Wattage</th>
                     <th style={{ padding: '12px 16px' }}>Dim Level</th>
                     <th style={{ padding: '12px 16px' }}>Location</th>
+                    <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {displayedDevices.length === 0 ? (
                     <tr>
-                      <td colSpan="6" style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan="7" style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         <Lightbulb size={32} style={{ opacity: 0.3, marginBottom: 8 }} />
                         <div>No light fixtures configured for this phase selection.</div>
                       </td>
@@ -1016,21 +1140,25 @@ export default function CCMSDetail() {
                       return (
                         <tr key={dev.id || idx} style={{ borderBottom: '1px solid var(--border)' }}>
                           <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {dev.name || `Pole #${100 + idx}`}
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>{dev.device_uid || `UID-${dev.id || idx}`}</div>
+                            <Link to={`/devices/${dev.id}`} style={{ color: 'var(--text-primary)', textDecoration: 'none' }}>
+                              {dev.name || `Pole #${100 + idx}`}
+                            </Link>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>{dev.uid || dev.device_uid || `UID-${dev.id || idx}`}</div>
                           </td>
                           <td style={{ padding: '12px 16px' }}>
-                            <span style={{
-                              fontSize: 11,
-                              fontWeight: 700,
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                              background: phaseMeta.bg,
-                              color: phaseMeta.tx,
-                              border: `1px solid ${phaseMeta.bd}`
-                            }}>
-                              Phase {dev.phase}
-                            </span>
+                            <select
+                              value={dev.phase || 'R'}
+                              onChange={(e) => handleChangeIlmPhase(dev.id, e.target.value)}
+                              style={{
+                                fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 6,
+                                background: phaseMeta.bg, color: phaseMeta.tx, border: `1px solid ${phaseMeta.bd}`,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <option value="R">Phase R</option>
+                              <option value="Y">Phase Y</option>
+                              <option value="B">Phase B</option>
+                            </select>
                           </td>
                           <td style={{ padding: '12px 16px' }}>
                             <span style={{
@@ -1045,13 +1173,24 @@ export default function CCMSDetail() {
                             </span>
                           </td>
                           <td style={{ padding: '12px 16px', fontWeight: 600 }}>
-                            {dev.wattage || 70} W
+                            {dev.rated_power || dev.wattage || 60} W
                           </td>
                           <td style={{ padding: '12px 16px', fontWeight: 600 }}>
                             {dev.dim_level ?? dimLevel}%
                           </td>
                           <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontSize: 12 }}>
-                            {dev.location || 'Ward 4 - Main Road'}
+                            {dev.location || dev.dcu_name || 'CCMS 3-Phase'}
+                          </td>
+                          <td style={{ padding: '12px 16px', textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              title="Unmap ILM from CCMS"
+                              onClick={() => handleRemoveIlmFromCCMS(dev.id)}
+                              style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.35)' }}
+                            >
+                              <Trash2 size={12} /> Unmap
+                            </button>
                           </td>
                         </tr>
                       );
@@ -1403,6 +1542,180 @@ export default function CCMSDetail() {
                 disabled={saving}
               >
                 {saving ? 'Saving...' : 'Update Settings'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* ADD ILM LIGHT UNDER 3-PHASE CCMS MODAL */}
+      {ilmModalOpen && (
+        <Modal
+          title={`Add ILM Light under ${ccms.name} (3-Phase)`}
+          open={ilmModalOpen}
+          onClose={() => setIlmModalOpen(false)}
+          size="lg"
+        >
+          <form onSubmit={handleSaveIlmToCCMS} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {ilmError && (
+              <div style={{ padding: '8px 12px', borderRadius: 6, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef4444', color: '#ef4444', fontSize: 12 }}>
+                {ilmError}
+              </div>
+            )}
+            {ilmSuccess && (
+              <div style={{ padding: '8px 12px', borderRadius: 6, background: 'rgba(16,185,129,0.12)', border: '1px solid #10b981', color: '#10b981', fontSize: 12 }}>
+                {ilmSuccess}
+              </div>
+            )}
+
+            {/* Mode Switch */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setIlmMode('assign')}
+                style={{
+                  padding: '10px 12px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
+                  border: ilmMode === 'assign' ? '2px solid var(--brand)' : '1px solid var(--border)',
+                  background: ilmMode === 'assign' ? 'rgba(99,102,241,0.1)' : 'var(--bg-secondary)',
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Assign Existing ILM Lights</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Link standalone ILM devices to a phase</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIlmMode('create')}
+                style={{
+                  padding: '10px 12px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
+                  border: ilmMode === 'create' ? '2px solid #10b981' : '1px solid var(--border)',
+                  background: ilmMode === 'create' ? 'rgba(16,185,129,0.1)' : 'var(--bg-secondary)',
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>Create New ILM Light</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Register a new light under this CCMS</div>
+              </button>
+            </div>
+
+            {/* 3-Phase Selection */}
+            <div>
+              <label className="form-label">Target CCMS Phase (3-Phase) *</label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                {[
+                  { key: 'R', label: 'Phase R (Red)', color: '#ef4444' },
+                  { key: 'Y', label: 'Phase Y (Yellow)', color: '#f59e0b' },
+                  { key: 'B', label: 'Phase B (Blue)', color: '#3b82f6' },
+                ].map(p => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => setTargetPhase(p.key)}
+                    style={{
+                      padding: '9px 12px', borderRadius: 8, fontWeight: 700, fontSize: 12, cursor: 'pointer',
+                      border: targetPhase === p.key ? `2px solid ${p.color}` : '1px solid var(--border)',
+                      background: targetPhase === p.key ? `${p.color}18` : 'var(--bg-secondary)',
+                      color: targetPhase === p.key ? p.color : 'var(--text-secondary)',
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {ilmMode === 'assign' ? (
+              <div>
+                <label className="form-label">Select Available ILM Lights ({selectedIlmIds.length} selected)</label>
+                <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {availableIlms.length === 0 ? (
+                    <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
+                      No unmapped ILM lights available. Switch to &quot;Create New ILM Light&quot; to add one.
+                    </div>
+                  ) : (
+                    availableIlms.map(dev => {
+                      const checked = selectedIlmIds.includes(dev.id);
+                      return (
+                        <label
+                          key={dev.id}
+                          style={{
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                            padding: '8px 10px', borderRadius: 6, cursor: 'pointer',
+                            background: checked ? 'rgba(99,102,241,0.1)' : 'var(--bg-secondary)',
+                            border: checked ? '1px solid var(--brand)' : '1px solid transparent',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setSelectedIlmIds(prev =>
+                                  prev.includes(dev.id) ? prev.filter(x => x !== dev.id) : [...prev, dev.id]
+                                );
+                              }}
+                            />
+                            <div>
+                              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
+                                {dev.uid} — {dev.name}
+                              </div>
+                              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {dev.rated_power || 60}W • {dev.connectivity_status || 'offline'}
+                              </div>
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div>
+                  <label className="form-label">ILM Device UID *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. TS00000025"
+                    value={newIlmForm.uid}
+                    onChange={(e) => setNewIlmForm({ ...newIlmForm, uid: e.target.value })}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="form-label">ILM Light Name</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. Park St Pole #25"
+                    value={newIlmForm.name}
+                    onChange={(e) => setNewIlmForm({ ...newIlmForm, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Rated Power (W)</label>
+                  <input
+                    type="number"
+                    className="form-control"
+                    value={newIlmForm.rated_power}
+                    onChange={(e) => setNewIlmForm({ ...newIlmForm, rated_power: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Rated Voltage (V)</label>
+                  <input
+                    type="number"
+                    className="form-control"
+                    value={newIlmForm.rated_voltage}
+                    onChange={(e) => setNewIlmForm({ ...newIlmForm, rated_voltage: e.target.value })}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 6 }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setIlmModalOpen(false)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={savingIlm}>
+                {savingIlm ? 'Saving...' : ilmMode === 'create' ? `Create in Phase ${targetPhase}` : `Assign to Phase ${targetPhase}`}
               </button>
             </div>
           </form>

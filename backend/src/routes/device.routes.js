@@ -17,15 +17,30 @@ export default async function deviceRoutes(fastify, opts) {
     if (light_status) where.light_status = light_status;
     if (health_status) where.health_status = health_status;
     if (dcu_id) where.dcu_id = dcu_id;
+    if (ccms_id) where.ccms_id = ccms_id;
     if (phase) where.phase = phase;
-    if (hierarchy === 'normal') where.dcu_id = null;
-    if (hierarchy === 'ccms') where.dcu_id = { [Op.ne]: null };
-    if (search) {
+    if (hierarchy === 'normal' || hierarchy === 'ilm') {
+      where.ccms_id = null;
+      where.dcu_id = null;
+    }
+    if (hierarchy === 'ccms') {
       where[Op.or] = [
+        { ccms_id: { [Op.ne]: null } },
+        { dcu_id: { [Op.ne]: null } },
+      ];
+    }
+    if (search) {
+      const searchCond = [
         { uid: { [Op.iLike]: `%${search}%` } },
         { name: { [Op.iLike]: `%${search}%` } },
         { serial_number: { [Op.iLike]: `%${search}%` } },
       ];
+      if (where[Op.or]) {
+        where[Op.and] = [{ [Op.or]: where[Op.or] }, { [Op.or]: searchCond }];
+        delete where[Op.or];
+      } else {
+        where[Op.or] = searchCond;
+      }
     }
 
     // Build include chain for hierarchy filtering
@@ -67,6 +82,17 @@ export default async function deviceRoutes(fastify, opts) {
                   ],
                 },
               ],
+            },
+          ],
+        },
+        {
+          model: CCMS,
+          as: 'ccms',
+          include: [
+            {
+              model: Ward,
+              as: 'ward',
+              include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city' }] }],
             },
           ],
         },
@@ -327,6 +353,7 @@ export default async function deviceRoutes(fastify, opts) {
       const {
         uid, name, serial_number, street_id, latitude, longitude,
         device_model, rated_voltage, rated_power, firmware_version,
+        ccms_id, phase, device_type,
       } = request.body || {};
 
       if (!uid || typeof uid !== 'string' || !uid.trim()) {
@@ -341,11 +368,19 @@ export default async function deviceRoutes(fastify, opts) {
         return reply.status(400).send({ error: `Device with UID '${cleanUid}' already exists` });
       }
 
+      const parsedCcmsId = ccms_id ? parseInt(ccms_id) : null;
+      const validPhase = parsedCcmsId && ['R', 'Y', 'B'].includes(String(phase).toUpperCase())
+        ? String(phase).toUpperCase()
+        : null;
+
       const device = await Device.create({
         uid: cleanUid,
         name: name ? name.trim() : `StreetLight-${cleanUid}`,
         serial_number: serial_number ? serial_number.trim() : `SN-${cleanUid}`,
         street_id: street_id ? parseInt(street_id) : null,
+        ccms_id: parsedCcmsId,
+        phase: validPhase,
+        device_type: device_type === 'ccms' ? 'ccms' : 'ilm',
         latitude: latitude ? parseFloat(latitude) : 22.5535,
         longitude: longitude ? parseFloat(longitude) : 88.3518,
         device_model: device_model || 'TLX-3000',
@@ -395,7 +430,22 @@ export default async function deviceRoutes(fastify, opts) {
     try {
       const device = await Device.findByPk(request.params.id);
       if (!device) return reply.status(404).send({ error: 'Device not found' });
-      await device.update(request.body);
+
+      const body = { ...request.body };
+      if ('ccms_id' in body) body.ccms_id = body.ccms_id ? parseInt(body.ccms_id) : null;
+      if ('dcu_id' in body) body.dcu_id = body.dcu_id ? parseInt(body.dcu_id) : null;
+      if ('street_id' in body) body.street_id = body.street_id ? parseInt(body.street_id) : null;
+      if ('phase' in body) {
+        body.phase = (body.ccms_id || body.dcu_id) && ['R', 'Y', 'B'].includes(String(body.phase).toUpperCase())
+          ? String(body.phase).toUpperCase()
+          : null;
+      }
+      if ('rated_voltage' in body) body.rated_voltage = body.rated_voltage !== '' && body.rated_voltage != null ? parseFloat(body.rated_voltage) : device.rated_voltage;
+      if ('rated_power' in body) body.rated_power = body.rated_power !== '' && body.rated_power != null ? parseFloat(body.rated_power) : device.rated_power;
+      if ('latitude' in body) body.latitude = body.latitude !== '' && body.latitude != null ? parseFloat(body.latitude) : null;
+      if ('longitude' in body) body.longitude = body.longitude !== '' && body.longitude != null ? parseFloat(body.longitude) : null;
+
+      await device.update(body);
       return device;
     } catch (err) {
       return reply.status(500).send({ error: err.message });

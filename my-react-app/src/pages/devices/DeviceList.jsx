@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { getDevices, createDevice } from '../../api/device.api.js';
+import { getCCMSList } from '../../api/ccms.api.js';
 import { getCities, getZones, getWards, getStreets } from '../../api/organization.api.js';
 import DataTable from '../../components/common/DataTable.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
@@ -12,32 +13,34 @@ const columns = [
   { key: 'uid',     label: 'UID',    render: (v) => <span style={{ color: 'var(--brand)', fontWeight: 700, fontFamily: 'monospace' }}>{v}</span> },
   { key: 'name',    label: 'Device Name' },
   {
-    key: '_hierarchy', label: 'Asset Hierarchy',
+    key: '_hierarchy', label: 'Device Type & Hierarchy',
     render: (_, r) => {
-      if (r.dcu) {
+      const parentCcms = r.ccms || r.dcu?.ccms;
+      if (parentCcms || r.dcu) {
         const phaseColor = r.phase === 'R' ? '#ef4444' : r.phase === 'Y' ? '#f59e0b' : '#3b82f6';
         return (
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span className="badge badge-info" style={{ fontSize: 10, padding: '1px 5px', fontWeight: 700 }}>CCMS</span>
-              <span style={{ fontSize: 12, fontWeight: 600 }}>{r.dcu.ccms?.name || 'CCMS Feeder'}</span>
+              <span className="badge badge-info" style={{ fontSize: 10, padding: '1px 5px', fontWeight: 700 }}>CCMS 3-PHASE</span>
+              <span style={{ fontSize: 12, fontWeight: 600 }}>{parentCcms?.name || 'CCMS Feeder'}</span>
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-              {r.dcu.name} {r.phase && <span style={{ color: phaseColor, fontWeight: 700 }}>• Phase {r.phase}</span>}
+              ILM {r.phase && <span style={{ color: phaseColor, fontWeight: 700 }}>• Phase {r.phase}</span>}
+              {r.dcu?.name ? ` (${r.dcu.name})` : ''}
             </div>
           </div>
         );
       }
       return (
         <div>
-          <span className="badge" style={{ fontSize: 10, padding: '1px 5px', background: 'rgba(107, 114, 128, 0.18)', color: '#9ca3af' }}>NORMAL</span>
-          <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>{r.street?.name || 'Independent Street'}</div>
+          <span className="badge" style={{ fontSize: 10, padding: '1px 5px', background: 'rgba(16, 185, 129, 0.16)', color: '#10b981', fontWeight: 700 }}>ILM</span>
+          <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>{r.street?.name || 'Individual Light Monitoring'}</div>
         </div>
       );
     },
     sortable: false
   },
-  { key: '_city',   label: 'City / Ward', render: (_, r) => `${r.dcu?.ccms?.ward?.zone?.city?.name || r.street?.ward?.zone?.city?.name || 'Kolkata'} (${r.dcu?.ccms?.ward?.name || r.street?.ward?.name || '—'})`, sortable: false },
+  { key: '_city',   label: 'City / Ward', render: (_, r) => `${r.ccms?.ward?.zone?.city?.name || r.dcu?.ccms?.ward?.zone?.city?.name || r.street?.ward?.zone?.city?.name || 'Kolkata'} (${r.ccms?.ward?.name || r.dcu?.ccms?.ward?.name || r.street?.ward?.name || '—'})`, sortable: false },
   {
     key: 'connectivity_status', label: 'Conn.',
     render: (v) => <StatusBadge value={v} type="connectivity" />,
@@ -72,6 +75,9 @@ const initialDeviceForm = {
   uid: '',
   name: '',
   serial_number: '',
+  assignment_mode: 'ilm', // 'ilm' | 'ccms'
+  ccms_id: '',
+  phase: 'R',
   city_id: '',
   zone_id: '',
   ward_id: '',
@@ -114,16 +120,18 @@ export default function DeviceList() {
   const [zones, setZones] = useState([]);
   const [wards, setWards] = useState([]);
   const [streets, setStreets] = useState([]);
+  const [ccmsList, setCcmsList] = useState([]);
 
   const fetchHierarchy = async () => {
     try {
-      const [c, z, w, s] = await Promise.all([
-        getCities(), getZones(), getWards(), getStreets()
+      const [c, z, w, s, ccmsRes] = await Promise.all([
+        getCities(), getZones(), getWards(), getStreets(), getCCMSList()
       ]);
       setCities(c.data || []);
       setZones(z.data || []);
       setWards(w.data || []);
       setStreets(s.data || []);
+      setCcmsList(ccmsRes.data || []);
     } catch (e) {
       console.error('Failed to load hierarchy', e);
     }
@@ -162,8 +170,8 @@ export default function DeviceList() {
   }, [searchParams]);
 
   // Summary counts
-  const normalCount = useMemo(() => data.filter(d => !d.dcu_id).length, [data]);
-  const ccmsCount = useMemo(() => data.filter(d => !!d.dcu_id).length, [data]);
+  const normalCount = useMemo(() => data.filter(d => !d.ccms_id && !d.dcu_id).length, [data]);
+  const ccmsCount = useMemo(() => data.filter(d => !!d.ccms_id || !!d.dcu_id).length, [data]);
   const onlineCount = useMemo(() => data.filter(d => d.connectivity_status === 'online').length, [data]);
   const faultCount = useMemo(() => data.filter(d => d.health_status === 'fault' || d.health_status === 'warning').length, [data]);
 
@@ -209,6 +217,9 @@ export default function DeviceList() {
         uid: form.uid.trim().toUpperCase(),
         name: form.name?.trim() || `StreetLight-${form.uid.trim().toUpperCase()}`,
         serial_number: form.serial_number?.trim() || `SN-${form.uid.trim().toUpperCase()}`,
+        device_type: 'ilm',
+        ccms_id: form.assignment_mode === 'ccms' && form.ccms_id ? parseInt(form.ccms_id) : null,
+        phase: form.assignment_mode === 'ccms' && form.ccms_id ? form.phase : null,
         street_id: form.street_id ? parseInt(form.street_id) : (modalStreets[0]?.id || null),
         latitude: parseFloat(form.latitude) || 22.5535,
         longitude: parseFloat(form.longitude) || 88.3518,
@@ -395,6 +406,68 @@ export default function DeviceList() {
               <CheckCircle2 size={14} /> {formSuccess}
             </div>
           )}
+
+          {/* 2-Type Device Mode Selector: Standalone ILM vs Under 3-Phase CCMS */}
+          <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 12, marginBottom: 14, background: 'var(--bg-secondary)' }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8 }}>
+              Device Type &amp; Network Assignment
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setForm(p => ({ ...p, assignment_mode: 'ilm', ccms_id: '' }))}
+                style={{
+                  padding: '10px 12px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
+                  border: form.assignment_mode === 'ilm' ? '2px solid #10b981' : '1px solid var(--border)',
+                  background: form.assignment_mode === 'ilm' ? 'rgba(16,185,129,0.1)' : 'var(--bg-card)',
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>Individual Light (ILM)</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Standalone street light</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm(p => ({ ...p, assignment_mode: 'ccms', ccms_id: ccmsList[0]?.id || '' }))}
+                style={{
+                  padding: '10px 12px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
+                  border: form.assignment_mode === 'ccms' ? '2px solid var(--brand)' : '1px solid var(--border)',
+                  background: form.assignment_mode === 'ccms' ? 'rgba(99,102,241,0.1)' : 'var(--bg-card)',
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>Under 3-Phase CCMS</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Assign to Phase R / Y / B</div>
+              </button>
+            </div>
+
+            {form.assignment_mode === 'ccms' && (
+              <div className="form-grid" style={{ marginTop: 12 }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Select CCMS Station *</label>
+                  <select
+                    className="form-select"
+                    value={form.ccms_id}
+                    onChange={e => setForm(p => ({ ...p, ccms_id: e.target.value }))}
+                    required
+                  >
+                    <option value="">Select CCMS...</option>
+                    {ccmsList.map(c => <option key={c.id} value={c.id}>{c.name} ({c.uid})</option>)}
+                  </select>
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">3-Phase Line *</label>
+                  <select
+                    className="form-select"
+                    value={form.phase}
+                    onChange={e => setForm(p => ({ ...p, phase: e.target.value }))}
+                  >
+                    <option value="R">Phase R (Red)</option>
+                    <option value="Y">Phase Y (Yellow)</option>
+                    <option value="B">Phase B (Blue)</option>
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="form-grid">
             <div className="form-group">
