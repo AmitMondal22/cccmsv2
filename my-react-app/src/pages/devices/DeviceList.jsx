@@ -1,19 +1,26 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getDevices, createDevice } from '../../api/device.api.js';
 import { getCCMSList } from '../../api/ccms.api.js';
 import { getCities, getZones, getWards, getStreets } from '../../api/organization.api.js';
 import DataTable from '../../components/common/DataTable.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import Modal from '../../components/common/Modal.jsx';
-import { Search, RefreshCw, Plus, Globe, Building2, MapPin, Route, CheckCircle2, AlertTriangle, Layers, Network, Cpu, Zap, Activity } from 'lucide-react';
+import {
+  Search, RefreshCw, Plus, Globe, Building2, MapPin, Route,
+  CheckCircle2, AlertTriangle, Layers, Network, Cpu, Zap,
+  ChevronDown, ChevronRight, Lightbulb, Wifi, WifiOff,
+  LayoutGrid, List, Folder, Server
+} from 'lucide-react';
 import { timeAgo } from '../../utils/date.js';
+import './DeviceList.css';
 
 const columns = [
-  { key: 'uid',     label: 'UID',    render: (v) => <span style={{ color: 'var(--brand)', fontWeight: 700, fontFamily: 'monospace' }}>{v}</span> },
-  { key: 'name',    label: 'Device Name' },
+  { key: 'uid', label: 'UID', render: (v) => <span style={{ color: 'var(--brand)', fontWeight: 700 }}>{v}</span> },
+  { key: 'name', label: 'Device Name' },
   {
-    key: '_hierarchy', label: 'Device Type & Hierarchy',
+    key: '_hierarchy',
+    label: 'Device Type & Hierarchy',
     render: (_, r) => {
       const parentCcms = r.ccms || r.dcu?.ccms;
       if (parentCcms || r.dcu) {
@@ -26,7 +33,6 @@ const columns = [
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
               ILM {r.phase && <span style={{ color: phaseColor, fontWeight: 700 }}>• Phase {r.phase}</span>}
-              {r.dcu?.name ? ` (${r.dcu.name})` : ''}
             </div>
           </div>
         );
@@ -38,44 +44,21 @@ const columns = [
         </div>
       );
     },
-    sortable: false
+    sortable: false,
   },
-  { key: '_city',   label: 'City / Ward', render: (_, r) => `${r.ccms?.ward?.zone?.city?.name || r.dcu?.ccms?.ward?.zone?.city?.name || r.street?.ward?.zone?.city?.name || 'Kolkata'} (${r.ccms?.ward?.name || r.dcu?.ccms?.ward?.name || r.street?.ward?.name || '—'})`, sortable: false },
-  {
-    key: 'connectivity_status', label: 'Conn.',
-    render: (v) => <StatusBadge value={v} type="connectivity" />,
-  },
-  {
-    key: 'light_status', label: 'Light',
-    render: (v) => <StatusBadge value={v} type="light" />,
-  },
-  {
-    key: '_voltage', label: 'Voltage',
-    render: (_, r) => r.latestState?.voltage ? `${Number(r.latestState.voltage).toFixed(1)} V` : '0 V', sortable: false,
-  },
-  {
-    key: '_current', label: 'Current',
-    render: (_, r) => r.latestState?.current ? `${Number(r.latestState.current).toFixed(3)} A` : '0 A', sortable: false,
-  },
-  {
-    key: '_power', label: 'Power',
-    render: (_, r) => r.latestState?.real_power ? `${Number(r.latestState.real_power).toFixed(1)} W` : '0 W', sortable: false,
-  },
-  {
-    key: 'last_seen', label: 'Last Seen',
-    render: (v) => <span style={{ color: 'var(--text-secondary)' }}>{v ? timeAgo(v) : 'Never'}</span>,
-  },
-  {
-    key: 'health_status', label: 'Health',
-    render: (v) => <StatusBadge value={v} type="health" />,
-  },
+  { key: 'connectivity_status', label: 'Conn.', render: (v) => <StatusBadge value={v} type="connectivity" /> },
+  { key: 'light_status', label: 'Light', render: (v) => <StatusBadge value={v} type="light" /> },
+  { key: '_voltage', label: 'Voltage', render: (_, r) => r.latestState?.voltage ? `${Number(r.latestState.voltage).toFixed(1)} V` : '0 V', sortable: false },
+  { key: '_power', label: 'Power', render: (_, r) => r.latestState?.real_power ? `${Number(r.latestState.real_power).toFixed(1)} W` : `${r.rated_power || 60} W`, sortable: false },
+  { key: 'last_seen', label: 'Last Seen', render: (v) => <span style={{ color: 'var(--text-secondary)' }}>{v ? timeAgo(v) : 'Never'}</span> },
+  { key: 'health_status', label: 'Health', render: (v) => <StatusBadge value={v} type="health" /> },
 ];
 
 const initialDeviceForm = {
   uid: '',
   name: '',
   serial_number: '',
-  assignment_mode: 'ilm', // 'ilm' | 'ccms'
+  assignment_mode: 'ilm',
   ccms_id: '',
   phase: 'R',
   city_id: '',
@@ -91,38 +74,45 @@ const initialDeviceForm = {
 
 export default function DeviceList() {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const initialHierarchy = searchParams.get('hierarchy') || 'all';
+  const [searchParams] = useSearchParams();
 
   const [data, setData] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [hierarchyFilter, setHierarchyFilter] = useState(initialHierarchy);
-  const [phaseFilter, setPhaseFilter] = useState('all');
-  const [filters, setFilters] = useState({
-    connectivity_status: '',
-    light_status: '',
-    health_status: '',
+
+  // Left Tree Selection & Search
+  const [treeSearch, setTreeSearch] = useState('');
+  const [selection, setSelection] = useState({ type: 'all', ccmsId: null, phase: 'ALL' });
+  const [treeExpanded, setTreeExpanded] = useState({
+    root: true,
+    normal: true,
+    ccmsNet: true,
+    ccms3p: true,
   });
 
-  // Add Device Modal State
+  // Right Panel Tabs, Filters, View Mode
+  const [rightTab, setRightTab] = useState('list'); // 'list' | 'overview' | 'diagnostics'
+  const [phaseFilter, setPhaseFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [healthFilter, setHealthFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'table'
+  const [openPhases, setOpenPhases] = useState({ R: true, Y: false, B: false, ILM: true });
+
+  // Add Device Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(initialDeviceForm);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
 
-  // Organization Lookups
+  // Lookups
   const [cities, setCities] = useState([]);
   const [zones, setZones] = useState([]);
   const [wards, setWards] = useState([]);
   const [streets, setStreets] = useState([]);
   const [ccmsList, setCcmsList] = useState([]);
 
-  const fetchHierarchy = async () => {
+  const fetchLookups = async () => {
     try {
       const [c, z, w, s, ccmsRes] = await Promise.all([
         getCities(), getZones(), getWards(), getStreets(), getCCMSList()
@@ -132,72 +122,132 @@ export default function DeviceList() {
       setWards(w.data || []);
       setStreets(s.data || []);
       setCcmsList(ccmsRes.data || []);
-    } catch (e) {
-      console.error('Failed to load hierarchy', e);
-    }
+    } catch {}
   };
 
-  const fetchDevices = async (p = page) => {
+  const fetchDevices = async () => {
     setLoading(true);
     try {
-      const params = { page: p, limit: 50, ...(search && { search }) };
-      if (hierarchyFilter !== 'all') params.hierarchy = hierarchyFilter;
-      if (phaseFilter !== 'all') params.phase = phaseFilter;
-      Object.entries(filters).forEach(([k, v]) => v && (params[k] = v));
-      const res = await getDevices(params);
+      const res = await getDevices({ page: 1, limit: 500 });
       setData(res.data.data || []);
-      setTotal(res.data.total || 0);
-      setPages(res.data.pages || 1);
     } catch {}
     setLoading(false);
   };
 
   useEffect(() => {
-    fetchHierarchy();
+    fetchLookups();
+    fetchDevices();
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => fetchDevices(1), 300);
-    return () => clearTimeout(t);
-  }, [search, filters, hierarchyFilter, phaseFilter]);
-
-  // Sync with searchParams
-  useEffect(() => {
     const h = searchParams.get('hierarchy');
-    if (h && h !== hierarchyFilter) {
-      setHierarchyFilter(h);
-    }
+    if (h === 'normal') setSelection({ type: 'normal', ccmsId: null, phase: 'ALL' });
+    else if (h === 'ccms') setSelection({ type: 'ccmsNet', ccmsId: null, phase: 'ALL' });
   }, [searchParams]);
 
-  // Summary counts
-  const normalCount = useMemo(() => data.filter(d => !d.ccms_id && !d.dcu_id).length, [data]);
-  const ccmsCount = useMemo(() => data.filter(d => !!d.ccms_id || !!d.dcu_id).length, [data]);
+  // Global KPI Counts
+  const totalCount = data.length;
+  const normalDevices = useMemo(() => data.filter(d => !d.ccms_id && !d.dcu_id), [data]);
+  const ccmsDevices = useMemo(() => data.filter(d => !!d.ccms_id || !!d.dcu_id), [data]);
   const onlineCount = useMemo(() => data.filter(d => d.connectivity_status === 'online').length, [data]);
+  const offlineCount = useMemo(() => data.filter(d => d.connectivity_status !== 'online').length, [data]);
   const faultCount = useMemo(() => data.filter(d => d.health_status === 'fault' || d.health_status === 'warning').length, [data]);
 
-  // Filtered dropdowns for modal
-  const modalZones = useMemo(() => {
-    if (!form.city_id) return zones;
-    return zones.filter(z => String(z.city_id) === String(form.city_id));
-  }, [zones, form.city_id]);
+  // Build CCMS stations for Left Tree
+  const ccmsStations = useMemo(() => {
+    const map = new Map();
+    ccmsDevices.forEach((dev) => {
+      const parent = dev.ccms || dev.dcu?.ccms;
+      if (!parent) return;
+      const key = String(parent.id);
+      if (!map.has(key)) {
+        map.set(key, {
+          id: parent.id,
+          uid: parent.uid,
+          name: parent.name,
+          devices: [],
+          phases: { R: [], Y: [], B: [] },
+        });
+      }
+      const st = map.get(key);
+      st.devices.push(dev);
+      const p = ['R', 'Y', 'B'].includes(dev.phase) ? dev.phase : 'R';
+      st.phases[p].push(dev);
+    });
+    return Array.from(map.values());
+  }, [ccmsDevices]);
 
-  const modalWards = useMemo(() => {
-    if (!form.zone_id) return wards;
-    return wards.filter(w => String(w.zone_id) === String(form.zone_id));
-  }, [wards, form.zone_id]);
+  // Auto-select first CCMS panel if available and user hasn't picked anything yet, or keep All Devices
+  const toggleTree = (key) => setTreeExpanded(prev => ({ ...prev, [key]: !prev[key] }));
 
-  const modalStreets = useMemo(() => {
-    if (!form.ward_id) return streets;
-    return streets.filter(s => String(s.ward_id) === String(form.ward_id));
-  }, [streets, form.ward_id]);
+  // Filter devices based on Left Tree selection + Right Toolbar filters
+  const scopedDevices = useMemo(() => {
+    let list = data;
+    if (selection.type === 'normal') {
+      list = normalDevices;
+    } else if (selection.type === 'ccmsNet') {
+      list = ccmsDevices;
+    } else if (selection.type === 'ccms' && selection.ccmsId) {
+      const st = ccmsStations.find(s => String(s.id) === String(selection.ccmsId));
+      list = st ? st.devices : [];
+      if (selection.phase !== 'ALL') {
+        list = list.filter(d => (d.phase || 'R') === selection.phase);
+      }
+    }
+    return list;
+  }, [data, normalDevices, ccmsDevices, ccmsStations, selection]);
+
+  const filteredDevices = useMemo(() => {
+    return scopedDevices.filter((d) => {
+      if (phaseFilter !== 'ALL' && (d.phase || '') !== phaseFilter) return false;
+      if (statusFilter && d.connectivity_status !== statusFilter) return false;
+      if (healthFilter && d.health_status !== healthFilter) return false;
+      if (search.trim()) {
+        const q = search.trim().toLowerCase();
+        const hit = d.uid?.toLowerCase().includes(q) || d.name?.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [scopedDevices, phaseFilter, statusFilter, healthFilter, search]);
+
+  const scopedOnline = scopedDevices.filter(d => d.connectivity_status === 'online').length;
+  const scopedOffline = scopedDevices.length - scopedOnline;
+
+  // Group filtered devices by Phase R / Y / B + Standalone ILM
+  const groupedSections = useMemo(() => {
+    const groups = { R: [], Y: [], B: [], ILM: [] };
+    filteredDevices.forEach((d) => {
+      if (d.ccms_id || d.dcu_id) {
+        const p = ['R', 'Y', 'B'].includes(d.phase) ? d.phase : 'R';
+        groups[p].push(d);
+      } else {
+        groups.ILM.push(d);
+      }
+    });
+    return groups;
+  }, [filteredDevices]);
+
+  // Title for Right Panel Header
+  const selectedHeader = useMemo(() => {
+    if (selection.type === 'normal') return { title: 'Hierarchy A : Normal Devices (ILM)', sub: 'Standalone Individual Light Monitoring' };
+    if (selection.type === 'ccmsNet') return { title: 'CCMS 3-Phase Network', sub: 'All CCMS Controlled Fixtures' };
+    if (selection.type === 'ccms' && selection.ccmsId) {
+      const st = ccmsStations.find(s => String(s.id) === String(selection.ccmsId));
+      return { title: st?.name || 'CCMS Panel', sub: st?.uid || '' };
+    }
+    return { title: 'All Devices', sub: 'CCMS 3-Phase & Individual Light Monitoring' };
+  }, [selection, ccmsStations]);
+
+  // Modal helpers
+  const modalZones = useMemo(() => (!form.city_id ? zones : zones.filter(z => String(z.city_id) === String(form.city_id))), [zones, form.city_id]);
+  const modalWards = useMemo(() => (!form.zone_id ? wards : wards.filter(w => String(w.zone_id) === String(form.zone_id))), [wards, form.zone_id]);
+  const modalStreets = useMemo(() => (!form.ward_id ? streets : streets.filter(s => String(s.ward_id) === String(form.ward_id))), [streets, form.ward_id]);
 
   const handleOpenModal = () => {
     setFormError('');
     setFormSuccess('');
-    setForm({
-      ...initialDeviceForm,
-      city_id: cities[0]?.id || '',
-    });
+    setForm({ ...initialDeviceForm, city_id: cities[0]?.id || '' });
     setModalOpen(true);
   };
 
@@ -205,12 +255,10 @@ export default function DeviceList() {
     e.preventDefault();
     setFormError('');
     setFormSuccess('');
-
-    if (!form.uid || !form.uid.trim()) {
+    if (!form.uid?.trim()) {
       setFormError('Device UID is required (e.g. TS00000003)');
       return;
     }
-
     setSaving(true);
     try {
       const payload = {
@@ -227,13 +275,12 @@ export default function DeviceList() {
         rated_voltage: parseFloat(form.rated_voltage) || 230,
         rated_power: parseFloat(form.rated_power) || 60,
       };
-
       await createDevice(payload);
       setFormSuccess(`Device ${payload.uid} added successfully!`);
       setTimeout(() => {
         setModalOpen(false);
-        fetchDevices(1);
-      }, 700);
+        fetchDevices();
+      }, 600);
     } catch (err) {
       setFormError(err.response?.data?.error || err.message || 'Failed to add device');
     } finally {
@@ -241,143 +288,440 @@ export default function DeviceList() {
     }
   };
 
-  const handlePage = (p) => { setPage(p); fetchDevices(p); };
-
-  const handleSelectHierarchyTab = (tab) => {
-    setHierarchyFilter(tab);
-    if (tab === 'all') {
-      searchParams.delete('hierarchy');
-    } else {
-      searchParams.set('hierarchy', tab);
-    }
-    setSearchParams(searchParams);
-  };
+  const pct = (n) => totalCount > 0 ? `${((n / totalCount) * 100).toFixed(1)}%` : '0.0%';
 
   return (
-    <div>
-      <div className="page-header">
+    <div className="dev-page">
+      {/* Page Title & Add Button */}
+      <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1 className="page-title">All Monitoring Devices</h1>
-          <p className="page-subtitle">Unified global registry combining Normal Monitoring &amp; CCMS Controlled Networks</p>
+          <h1 className="page-title">Device Hierarchy &amp; Monitoring</h1>
+          <p className="page-subtitle">CCMS 3-Phase Panels &amp; Individual Light Monitoring (ILM)</p>
         </div>
         <div className="page-actions">
-          <button className="btn btn-secondary" onClick={() => fetchDevices()}><RefreshCw size={14} /> Refresh</button>
-          <button className="btn btn-primary" onClick={handleOpenModal}><Plus size={14} /> Add Device</button>
+          <button className="btn btn-secondary btn-sm" onClick={fetchDevices}><RefreshCw size={13} /> Refresh</button>
+          <button className="btn btn-primary btn-sm" onClick={handleOpenModal}><Plus size={13} /> Add Device</button>
         </div>
       </div>
 
-      {/* Stats Summary Strip */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 18 }}>
-        <div className="card" style={{ padding: '12px 16px', borderLeft: '3px solid var(--brand)' }}>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Total Registered</div>
-          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>{total.toLocaleString()}</div>
+      {/* ── Top 6 KPI Cards ── */}
+      <div className="dev-kpi-grid">
+        <div className="dev-kpi-card kpi-blue">
+          <div className="dev-kpi-icon" style={{ background: 'rgba(59,130,246,0.14)', color: '#2563eb' }}><Layers size={20} /></div>
+          <div>
+            <div className="dev-kpi-label">Total Registered</div>
+            <div className="dev-kpi-val" style={{ color: '#0f172a' }}>{totalCount}</div>
+          </div>
         </div>
-        <div className="card" style={{ padding: '12px 16px', borderLeft: '3px solid #6b7280' }}>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Hierarchy A (Normal)</div>
-          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: '#9ca3af' }}>{normalCount}</div>
+
+        <div className="dev-kpi-card kpi-green">
+          <div className="dev-kpi-icon" style={{ background: 'rgba(16,185,129,0.14)', color: '#059669' }}><Cpu size={20} /></div>
+          <div>
+            <div className="dev-kpi-label">Hierarchy A (Normal)</div>
+            <div className="dev-kpi-val" style={{ color: '#059669' }}>{normalDevices.length}</div>
+          </div>
         </div>
-        <div className="card" style={{ padding: '12px 16px', borderLeft: '3px solid #6366f1' }}>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Hierarchy B (CCMS Network)</div>
-          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: '#6366f1' }}>{ccmsCount}</div>
+
+        <div className="dev-kpi-card kpi-purple">
+          <div className="dev-kpi-icon" style={{ background: 'rgba(99,102,241,0.14)', color: '#4f46e5' }}><Network size={20} /></div>
+          <div>
+            <div className="dev-kpi-label">Hierarchy B (CCMS Network)</div>
+            <div className="dev-kpi-val" style={{ color: '#4f46e5' }}>{ccmsDevices.length}</div>
+          </div>
         </div>
-        <div className="card" style={{ padding: '12px 16px', borderLeft: '3px solid #10b981' }}>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Online Status</div>
-          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: '#10b981' }}>{onlineCount}</div>
+
+        <div className="dev-kpi-card kpi-teal">
+          <div className="dev-kpi-icon" style={{ background: 'rgba(16,185,129,0.14)', color: '#10b981' }}><Wifi size={20} /></div>
+          <div>
+            <div className="dev-kpi-label">Online</div>
+            <div className="dev-kpi-val" style={{ color: '#10b981' }}>{onlineCount}</div>
+            <div className="dev-kpi-sub">{pct(onlineCount)}</div>
+          </div>
         </div>
-        <div className="card" style={{ padding: '12px 16px', borderLeft: '3px solid #ef4444' }}>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Active Faults</div>
-          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: '#ef4444' }}>{faultCount}</div>
+
+        <div className="dev-kpi-card kpi-red">
+          <div className="dev-kpi-icon" style={{ background: 'rgba(239,68,68,0.14)', color: '#ef4444' }}><WifiOff size={20} /></div>
+          <div>
+            <div className="dev-kpi-label">Offline</div>
+            <div className="dev-kpi-val" style={{ color: '#ef4444' }}>{offlineCount}</div>
+            <div className="dev-kpi-sub">{pct(offlineCount)}</div>
+          </div>
+        </div>
+
+        <div className="dev-kpi-card kpi-amber">
+          <div className="dev-kpi-icon" style={{ background: 'rgba(245,158,11,0.14)', color: '#d97706' }}><AlertTriangle size={20} /></div>
+          <div>
+            <div className="dev-kpi-label">Active Faults</div>
+            <div className="dev-kpi-val" style={{ color: '#d97706' }}>{faultCount}</div>
+            <div className="dev-kpi-sub">{pct(faultCount)}</div>
+          </div>
         </div>
       </div>
 
-      {/* Asset Hierarchy & Phase Filter Tabs */}
-      <div className="tab-bar" style={{ marginBottom: 14 }}>
-        <button
-          className={`tab-btn ${hierarchyFilter === 'all' && phaseFilter === 'all' ? 'active' : ''}`}
-          onClick={() => { handleSelectHierarchyTab('all'); setPhaseFilter('all'); }}
-        >
-          <Layers size={14} style={{ marginRight: 6 }} /> All Devices
-        </button>
-        <button
-          className={`tab-btn ${hierarchyFilter === 'normal' ? 'active' : ''}`}
-          onClick={() => { handleSelectHierarchyTab('normal'); setPhaseFilter('all'); }}
-        >
-          <Cpu size={14} style={{ marginRight: 6 }} /> Hierarchy A: Normal Devices
-        </button>
-        <button
-          className={`tab-btn ${hierarchyFilter === 'ccms' && phaseFilter === 'all' ? 'active' : ''}`}
-          onClick={() => { handleSelectHierarchyTab('ccms'); setPhaseFilter('all'); }}
-        >
-          <Network size={14} style={{ marginRight: 6 }} /> Hierarchy B: CCMS Network
-        </button>
-        <button
-          className={`tab-btn ${phaseFilter === 'R' ? 'active' : ''}`}
-          onClick={() => { setPhaseFilter('R'); setHierarchyFilter('ccms'); }}
-          style={{ color: phaseFilter === 'R' ? '#ef4444' : undefined }}
-        >
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', display: 'inline-block', marginRight: 6 }} />
-          Phase R
-        </button>
-        <button
-          className={`tab-btn ${phaseFilter === 'Y' ? 'active' : ''}`}
-          onClick={() => { setPhaseFilter('Y'); setHierarchyFilter('ccms'); }}
-          style={{ color: phaseFilter === 'Y' ? '#f59e0b' : undefined }}
-        >
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#f59e0b', display: 'inline-block', marginRight: 6 }} />
-          Phase Y
-        </button>
-        <button
-          className={`tab-btn ${phaseFilter === 'B' ? 'active' : ''}`}
-          onClick={() => { setPhaseFilter('B'); setHierarchyFilter('ccms'); }}
-          style={{ color: phaseFilter === 'B' ? '#3b82f6' : undefined }}
-        >
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#3b82f6', display: 'inline-block', marginRight: 6 }} />
-          Phase B
-        </button>
-      </div>
+      {/* ── Two-Pane Split: Left Device Hierarchy Tree + Right Device Cards ── */}
+      <div className="dev-split">
+        {/* LEFT PANE: Device Hierarchy Tree */}
+        <aside className="dev-tree-panel">
+          <div className="dev-tree-header">
+            <span>Device Hierarchy</span>
+            <Layers size={15} color="var(--text-muted)" />
+          </div>
 
-      {/* Toolbar */}
-      <div className="toolbar">
-        <div className="search-wrap" style={{ flex: 1 }}>
-          <Search size={14} />
-          <input
-            className="search-input"
-            placeholder="Unified search: UID (e.g. TS00000002), Name, CCMS UID, DCU UID, Street, Ward, Phase..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-        </div>
-        <select className="form-select" style={{ width: 130 }} value={filters.connectivity_status} onChange={e => setFilters(p => ({ ...p, connectivity_status: e.target.value }))}>
-          <option value="">All Status</option>
-          <option value="online">Online</option>
-          <option value="offline">Offline</option>
-          <option value="warning">Warning</option>
-        </select>
-        <select className="form-select" style={{ width: 120 }} value={filters.light_status} onChange={e => setFilters(p => ({ ...p, light_status: e.target.value }))}>
-          <option value="">All Lights</option>
-          <option value="on">ON</option>
-          <option value="off">OFF</option>
-        </select>
-        <select className="form-select" style={{ width: 120 }} value={filters.health_status} onChange={e => setFilters(p => ({ ...p, health_status: e.target.value }))}>
-          <option value="">All Health</option>
-          <option value="normal">Normal</option>
-          <option value="fault">Fault</option>
-          <option value="warning">Warning</option>
-        </select>
-      </div>
+          <div className="dev-tree-search">
+            <Search size={13} />
+            <input
+              placeholder="Search project, panel or device..."
+              value={treeSearch}
+              onChange={e => setTreeSearch(e.target.value)}
+            />
+          </div>
 
-      <DataTable
-        columns={columns}
-        data={data}
-        loading={loading}
-        total={total}
-        page={page}
-        pages={pages}
-        limit={50}
-        onPageChange={handlePage}
-        onRowClick={(row) => navigate(`/devices/${row.id}`)}
-        emptyText="No devices match your search or filter criteria"
-      />
+          {/* Root: All Devices */}
+          <div>
+            <div
+              className={`dev-tree-node ${selection.type === 'all' ? 'selected' : ''}`}
+              onClick={() => { setSelection({ type: 'all', ccmsId: null, phase: 'ALL' }); setPhaseFilter('ALL'); }}
+            >
+              <button type="button" className="dev-tree-caret" onClick={(e) => { e.stopPropagation(); toggleTree('root'); }}>
+                {treeExpanded.root ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              </button>
+              <Layers size={14} color="#2563eb" />
+              <span>All Devices <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({totalCount})</span></span>
+            </div>
+
+            {treeExpanded.root && (
+              <div className="dev-tree-children">
+                {/* Hierarchy A: Normal Devices (ILM) */}
+                <div
+                  className={`dev-tree-node ${selection.type === 'normal' ? 'selected' : ''}`}
+                  onClick={() => { setSelection({ type: 'normal', ccmsId: null, phase: 'ALL' }); setPhaseFilter('ALL'); }}
+                >
+                  <button type="button" className="dev-tree-caret" onClick={(e) => { e.stopPropagation(); toggleTree('normal'); }}>
+                    {treeExpanded.normal ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  </button>
+                  <Folder size={14} color="#64748b" />
+                  <span>Hierarchy A : Normal Devices ({normalDevices.length})</span>
+                </div>
+
+                {/* Hierarchy B: CCMS Network */}
+                <div
+                  className={`dev-tree-node ${selection.type === 'ccmsNet' ? 'selected' : ''}`}
+                  onClick={() => { setSelection({ type: 'ccmsNet', ccmsId: null, phase: 'ALL' }); setPhaseFilter('ALL'); }}
+                >
+                  <button type="button" className="dev-tree-caret" onClick={(e) => { e.stopPropagation(); toggleTree('ccmsNet'); }}>
+                    {treeExpanded.ccmsNet ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  </button>
+                  <Network size={14} color="#2563eb" />
+                  <span>Hierarchy B : CCMS Network ({ccmsDevices.length})</span>
+                </div>
+
+                {treeExpanded.ccmsNet && (
+                  <div className="dev-tree-children">
+                    <div
+                      className="dev-tree-node"
+                      onClick={() => { setSelection({ type: 'ccmsNet', ccmsId: null, phase: 'ALL' }); setPhaseFilter('ALL'); }}
+                    >
+                      <button type="button" className="dev-tree-caret" onClick={(e) => { e.stopPropagation(); toggleTree('ccms3p'); }}>
+                        {treeExpanded.ccms3p ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      </button>
+                      <Zap size={14} color="#2563eb" />
+                      <span style={{ fontWeight: 600 }}>CCMS 3-Phase Network ({ccmsDevices.length})</span>
+                    </div>
+
+                    {treeExpanded.ccms3p && (
+                      <div className="dev-tree-children">
+                        {ccmsStations
+                          .filter(st => !treeSearch.trim() || st.name.toLowerCase().includes(treeSearch.toLowerCase()) || st.uid.toLowerCase().includes(treeSearch.toLowerCase()))
+                          .map((st) => {
+                            const isStOpen = treeExpanded[`st-${st.id}`] ?? true;
+                            const isSelectedSt = selection.type === 'ccms' && String(selection.ccmsId) === String(st.id) && selection.phase === 'ALL';
+                            return (
+                              <div key={st.id}>
+                                <div
+                                  className={`dev-tree-node ${isSelectedSt ? 'selected' : ''}`}
+                                  onClick={() => {
+                                    setSelection({ type: 'ccms', ccmsId: st.id, phase: 'ALL' });
+                                    setPhaseFilter('ALL');
+                                    setOpenPhases({ R: true, Y: true, B: true, ILM: true });
+                                  }}
+                                >
+                                  <button type="button" className="dev-tree-caret" onClick={(e) => { e.stopPropagation(); toggleTree(`st-${st.id}`); }}>
+                                    {isStOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                                  </button>
+                                  <Server size={14} color="#2563eb" />
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{st.name}</div>
+                                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>({st.uid})</div>
+                                  </div>
+                                </div>
+
+                                {isStOpen && (
+                                  <div className="dev-tree-children">
+                                    {[
+                                      { key: 'R', label: 'Phase R (Red)', color: '#ef4444' },
+                                      { key: 'Y', label: 'Phase Y (Yellow)', color: '#f59e0b' },
+                                      { key: 'B', label: 'Phase B (Blue)', color: '#3b82f6' },
+                                    ].map((ph) => {
+                                      const isPhSelected = selection.type === 'ccms' && String(selection.ccmsId) === String(st.id) && selection.phase === ph.key;
+                                      return (
+                                        <div
+                                          key={ph.key}
+                                          className={`dev-tree-node ${isPhSelected ? 'selected' : ''}`}
+                                          onClick={() => {
+                                            setSelection({ type: 'ccms', ccmsId: st.id, phase: ph.key });
+                                            setPhaseFilter(ph.key);
+                                            setOpenPhases(prev => ({ ...prev, [ph.key]: true }));
+                                          }}
+                                        >
+                                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: ph.color, flexShrink: 0 }} />
+                                          <span>{ph.label} ({st.phases[ph.key].length})</span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* RIGHT PANE: Selected Node Device List / Cards */}
+        <section className="dev-detail-panel">
+          {/* Header */}
+          <div className="dev-detail-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ width: 34, height: 34, borderRadius: 9, background: 'rgba(59,130,246,0.12)', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Building2 size={18} />
+              </div>
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {selectedHeader.title} {selectedHeader.sub && <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--text-muted)' }}>({selectedHeader.sub})</span>}
+                </div>
+              </div>
+            </div>
+
+            <div className="dev-detail-pills">
+              <div className="dev-stat-pill">
+                <Lightbulb size={15} color="#f59e0b" />
+                <div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Total Lights</div>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>{scopedDevices.length}</div>
+                </div>
+              </div>
+              <div className="dev-stat-pill">
+                <CheckCircle2 size={15} color="#10b981" />
+                <div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Online</div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: '#10b981' }}>{scopedOnline}</div>
+                </div>
+              </div>
+              <div className="dev-stat-pill">
+                <WifiOff size={15} color="#ef4444" />
+                <div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Offline</div>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: '#ef4444' }}>{scopedOffline}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Sub-Tabs */}
+          <div className="dev-tabs">
+            <button type="button" className={`dev-tab ${rightTab === 'list' ? 'active' : ''}`} onClick={() => setRightTab('list')}>
+              Device List ({filteredDevices.length})
+            </button>
+            <button type="button" className={`dev-tab ${rightTab === 'overview' ? 'active' : ''}`} onClick={() => setRightTab('overview')}>
+              Overview
+            </button>
+            <button type="button" className={`dev-tab ${rightTab === 'diagnostics' ? 'active' : ''}`} onClick={() => setRightTab('diagnostics')}>
+              Diagnostics
+            </button>
+          </div>
+
+          {rightTab === 'list' && (
+            <>
+              {/* Filter Bar */}
+              <div className="dev-filter-bar">
+                <select className="form-select" style={{ width: 130 }} value={phaseFilter} onChange={e => setPhaseFilter(e.target.value)}>
+                  <option value="ALL">All Phases</option>
+                  <option value="R">Phase R</option>
+                  <option value="Y">Phase Y</option>
+                  <option value="B">Phase B</option>
+                </select>
+                <select className="form-select" style={{ width: 130 }} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                  <option value="">All Status</option>
+                  <option value="online">Online</option>
+                  <option value="offline">Offline</option>
+                  <option value="warning">Warning</option>
+                </select>
+                <select className="form-select" style={{ width: 130 }} value={healthFilter} onChange={e => setHealthFilter(e.target.value)}>
+                  <option value="">All Health</option>
+                  <option value="normal">Normal</option>
+                  <option value="fault">Fault</option>
+                  <option value="warning">Warning</option>
+                </select>
+                <div className="search-wrap" style={{ flex: 1, minWidth: 180 }}>
+                  <Search size={14} />
+                  <input
+                    className="search-input"
+                    placeholder="Search device (UID / Name)..."
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('cards')}
+                    style={{
+                      padding: '6px 10px', border: 'none', cursor: 'pointer',
+                      background: viewMode === 'cards' ? 'rgba(59,130,246,0.12)' : 'transparent',
+                      color: viewMode === 'cards' ? 'var(--brand)' : 'var(--text-secondary)',
+                    }}
+                    title="Card Grid View"
+                  >
+                    <LayoutGrid size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('table')}
+                    style={{
+                      padding: '6px 10px', border: 'none', cursor: 'pointer',
+                      background: viewMode === 'table' ? 'rgba(59,130,246,0.12)' : 'transparent',
+                      color: viewMode === 'table' ? 'var(--brand)' : 'var(--text-secondary)',
+                    }}
+                    title="Table View"
+                  >
+                    <List size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {loading ? (
+                <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>Loading devices...</div>
+              ) : filteredDevices.length === 0 ? (
+                <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>No devices match your filters.</div>
+              ) : viewMode === 'table' ? (
+                <DataTable
+                  columns={columns}
+                  data={filteredDevices}
+                  loading={false}
+                  total={filteredDevices.length}
+                  page={1}
+                  pages={1}
+                  limit={500}
+                  onRowClick={(row) => navigate(`/devices/${row.id}`)}
+                />
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {[
+                    { key: 'R', title: 'Phase R (Red)', cls: 'phase-R', color: '#ef4444' },
+                    { key: 'Y', title: 'Phase Y (Yellow)', cls: 'phase-Y', color: '#f59e0b' },
+                    { key: 'B', title: 'Phase B (Blue)', cls: 'phase-B', color: '#3b82f6' },
+                    { key: 'ILM', title: 'Individual Light Monitoring (Standalone ILM)', cls: 'phase-ILM', color: '#10b981' },
+                  ].map((sec) => {
+                    const devs = groupedSections[sec.key] || [];
+                    if (devs.length === 0) return null;
+                    const isOpen = !!openPhases[sec.key];
+                    return (
+                      <div key={sec.key} className="dev-phase-box">
+                        <div
+                          className={`dev-phase-bar ${sec.cls}`}
+                          onClick={() => setOpenPhases(prev => ({ ...prev, [sec.key]: !prev[sec.key] }))}
+                        >
+                          {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                          <span>{sec.title}</span>
+                          <span style={{ fontSize: 12, fontWeight: 500, opacity: 0.85 }}>{devs.length} Lights</span>
+                        </div>
+
+                        {isOpen && (
+                          <div className="dev-cards-grid">
+                            {devs.map((dev) => {
+                              const isOnline = dev.connectivity_status === 'online';
+                              const v = dev.latestState?.voltage ? Number(dev.latestState.voltage).toFixed(1) : '0.0';
+                              const w = dev.latestState?.real_power ? Number(dev.latestState.real_power).toFixed(1) : Number(dev.rated_power || 60).toFixed(1);
+                              return (
+                                <div
+                                  key={dev.id}
+                                  className="dev-light-card"
+                                  onClick={() => navigate(`/devices/${dev.id}`)}
+                                >
+                                  <Lightbulb size={20} color={sec.color} style={{ flexShrink: 0, marginTop: 2 }} />
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                                      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>{dev.uid}</span>
+                                      <span className={`dev-status-badge ${isOnline ? 'online' : 'offline'}`}>
+                                        ● {isOnline ? 'ONLINE' : 'OFFLINE'}
+                                      </span>
+                                    </div>
+                                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {dev.name}
+                                    </div>
+                                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+                                      <Zap size={11} color="#f59e0b" /> {v} V | {w} W
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {rightTab === 'overview' && (
+            <div style={{ padding: 16, borderRadius: 10, background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
+              <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>{selectedHeader.title} — Summary</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                <div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total Fixtures</div><div style={{ fontSize: 18, fontWeight: 700 }}>{scopedDevices.length}</div></div>
+                <div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Online</div><div style={{ fontSize: 18, fontWeight: 700, color: '#10b981' }}>{scopedOnline}</div></div>
+                <div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Offline</div><div style={{ fontSize: 18, fontWeight: 700, color: '#ef4444' }}>{scopedOffline}</div></div>
+                <div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Phase R / Y / B</div><div style={{ fontSize: 16, fontWeight: 700 }}>{groupedSections.R.length} / {groupedSections.Y.length} / {groupedSections.B.length}</div></div>
+              </div>
+              {selection.type === 'ccms' && selection.ccmsId && (
+                <div style={{ marginTop: 14 }}>
+                  <button className="btn btn-primary btn-sm" onClick={() => navigate(`/ccms/${selection.ccmsId}`)}>
+                    Open Full CCMS Panel Control &rarr;
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {rightTab === 'diagnostics' && (
+            <div style={{ padding: 16, borderRadius: 10, background: 'var(--bg-secondary)', border: '1px solid var(--border)', fontSize: 13 }}>
+              {scopedDevices.filter(d => d.health_status === 'fault' || d.health_status === 'warning').length === 0 ? (
+                <div style={{ color: '#10b981', fontWeight: 600 }}>All devices in this selection are operating normally (0 active faults).</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {scopedDevices.filter(d => d.health_status === 'fault' || d.health_status === 'warning').map(d => (
+                    <div
+                      key={d.id}
+                      onClick={() => navigate(`/devices/${d.id}`)}
+                      style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--bg-card)', border: '1px solid rgba(239,68,68,0.3)', cursor: 'pointer', display: 'flex', justifyContent: 'space-between' }}
+                    >
+                      <span><strong>{d.uid}</strong> — {d.name}</span>
+                      <StatusBadge value={d.health_status} type="health" />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
 
       {/* ── Add Device Modal ── */}
       <Modal
@@ -396,18 +740,17 @@ export default function DeviceList() {
       >
         <form onSubmit={handleSaveDevice}>
           {formError && (
-            <div style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid #ef4444', color: '#ef4444', padding: '8px 12px', borderRadius: 6, marginBottom: 14, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <AlertTriangle size={14} /> {formError}
+            <div style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid #ef4444', color: '#ef4444', padding: '8px 12px', borderRadius: 6, marginBottom: 14, fontSize: 12 }}>
+              {formError}
             </div>
           )}
-
           {formSuccess && (
-            <div style={{ background: 'rgba(34,197,94,0.15)', border: '1px solid #22c55e', color: '#22c55e', padding: '8px 12px', borderRadius: 6, marginBottom: 14, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <CheckCircle2 size={14} /> {formSuccess}
+            <div style={{ background: 'rgba(34,197,94,0.15)', border: '1px solid #22c55e', color: '#22c55e', padding: '8px 12px', borderRadius: 6, marginBottom: 14, fontSize: 12 }}>
+              {formSuccess}
             </div>
           )}
 
-          {/* 2-Type Device Mode Selector: Standalone ILM vs Under 3-Phase CCMS */}
+          {/* 2-Type Device Mode Selector */}
           <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 12, marginBottom: 14, background: 'var(--bg-secondary)' }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8 }}>
               Device Type &amp; Network Assignment
@@ -443,23 +786,14 @@ export default function DeviceList() {
               <div className="form-grid" style={{ marginTop: 12 }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Select CCMS Station *</label>
-                  <select
-                    className="form-select"
-                    value={form.ccms_id}
-                    onChange={e => setForm(p => ({ ...p, ccms_id: e.target.value }))}
-                    required
-                  >
+                  <select className="form-select" value={form.ccms_id} onChange={e => setForm(p => ({ ...p, ccms_id: e.target.value }))} required>
                     <option value="">Select CCMS...</option>
                     {ccmsList.map(c => <option key={c.id} value={c.id}>{c.name} ({c.uid})</option>)}
                   </select>
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">3-Phase Line *</label>
-                  <select
-                    className="form-select"
-                    value={form.phase}
-                    onChange={e => setForm(p => ({ ...p, phase: e.target.value }))}
-                  >
+                  <select className="form-select" value={form.phase} onChange={e => setForm(p => ({ ...p, phase: e.target.value }))}>
                     <option value="R">Phase R (Red)</option>
                     <option value="Y">Phase Y (Yellow)</option>
                     <option value="B">Phase B (Blue)</option>
@@ -472,131 +806,59 @@ export default function DeviceList() {
           <div className="form-grid">
             <div className="form-group">
               <label className="form-label">Device UID *</label>
-              <input
-                className="form-input"
-                placeholder="e.g. TS00000003"
-                value={form.uid}
-                onChange={e => setForm(p => ({ ...p, uid: e.target.value }))}
-                required
-              />
+              <input className="form-input" placeholder="e.g. TS00000003" value={form.uid} onChange={e => setForm(p => ({ ...p, uid: e.target.value }))} required />
             </div>
             <div className="form-group">
               <label className="form-label">Device Name</label>
-              <input
-                className="form-input"
-                placeholder="e.g. SL-KOL-00003"
-                value={form.name}
-                onChange={e => setForm(p => ({ ...p, name: e.target.value }))}
-              />
+              <input className="form-input" placeholder="e.g. SL-KOL-00003" value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} />
             </div>
           </div>
 
           <div className="form-grid">
             <div className="form-group">
               <label className="form-label">Serial Number</label>
-              <input
-                className="form-input"
-                placeholder="e.g. SN-TS00000003"
-                value={form.serial_number}
-                onChange={e => setForm(p => ({ ...p, serial_number: e.target.value }))}
-              />
+              <input className="form-input" placeholder="e.g. SN-TS00000003" value={form.serial_number} onChange={e => setForm(p => ({ ...p, serial_number: e.target.value }))} />
             </div>
             <div className="form-group">
               <label className="form-label">Hardware Model</label>
-              <input
-                className="form-input"
-                placeholder="TLX-3000-KOL"
-                value={form.device_model}
-                onChange={e => setForm(p => ({ ...p, device_model: e.target.value }))}
-              />
+              <input className="form-input" placeholder="TLX-3000-KOL" value={form.device_model} onChange={e => setForm(p => ({ ...p, device_model: e.target.value }))} />
             </div>
           </div>
 
-          {/* Location Hierarchy Cascade */}
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginTop: 4, marginBottom: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              Installation Hierarchy & Location
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 10, textTransform: 'uppercase' }}>
+              Installation Hierarchy &amp; Location
             </div>
             <div className="form-grid">
               <div className="form-group">
-                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Globe size={12} color="var(--brand)" /> City
-                </label>
-                <select
-                  className="form-select"
-                  value={form.city_id}
-                  onChange={e => setForm(p => ({ ...p, city_id: e.target.value, zone_id: '', ward_id: '', street_id: '' }))}
-                >
+                <label className="form-label"><Globe size={12} /> City</label>
+                <select className="form-select" value={form.city_id} onChange={e => setForm(p => ({ ...p, city_id: e.target.value, zone_id: '', ward_id: '', street_id: '' }))}>
                   <option value="">Select City</option>
                   {cities.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
-
               <div className="form-group">
-                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Building2 size={12} color="#a855f7" /> Zone
-                </label>
-                <select
-                  className="form-select"
-                  value={form.zone_id}
-                  onChange={e => setForm(p => ({ ...p, zone_id: e.target.value, ward_id: '', street_id: '' }))}
-                >
+                <label className="form-label"><Building2 size={12} /> Zone</label>
+                <select className="form-select" value={form.zone_id} onChange={e => setForm(p => ({ ...p, zone_id: e.target.value, ward_id: '', street_id: '' }))}>
                   <option value="">Select Zone</option>
                   {modalZones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
                 </select>
               </div>
             </div>
-
             <div className="form-grid">
               <div className="form-group">
-                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <MapPin size={12} color="#f59e0b" /> Ward
-                </label>
-                <select
-                  className="form-select"
-                  value={form.ward_id}
-                  onChange={e => setForm(p => ({ ...p, ward_id: e.target.value, street_id: '' }))}
-                >
+                <label className="form-label"><MapPin size={12} /> Ward</label>
+                <select className="form-select" value={form.ward_id} onChange={e => setForm(p => ({ ...p, ward_id: e.target.value, street_id: '' }))}>
                   <option value="">Select Ward</option>
                   {modalWards.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </div>
-
               <div className="form-group">
-                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Route size={12} color="#10b981" /> Street
-                </label>
-                <select
-                  className="form-select"
-                  value={form.street_id}
-                  onChange={e => setForm(p => ({ ...p, street_id: e.target.value }))}
-                >
+                <label className="form-label"><Route size={12} /> Street</label>
+                <select className="form-select" value={form.street_id} onChange={e => setForm(p => ({ ...p, street_id: e.target.value }))}>
                   <option value="">Select Street</option>
                   {modalStreets.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
-              </div>
-            </div>
-
-            <div className="form-grid">
-              <div className="form-group">
-                <label className="form-label">GPS Latitude</label>
-                <input
-                  className="form-input"
-                  type="number"
-                  step="0.0001"
-                  value={form.latitude}
-                  onChange={e => setForm(p => ({ ...p, latitude: e.target.value }))}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">GPS Longitude</label>
-                <input
-                  className="form-input"
-                  type="number"
-                  step="0.0001"
-                  value={form.longitude}
-                  onChange={e => setForm(p => ({ ...p, longitude: e.target.value }))}
-                />
               </div>
             </div>
           </div>
@@ -604,21 +866,11 @@ export default function DeviceList() {
           <div className="form-grid">
             <div className="form-group">
               <label className="form-label">Rated Power (W)</label>
-              <input
-                className="form-input"
-                type="number"
-                value={form.rated_power}
-                onChange={e => setForm(p => ({ ...p, rated_power: e.target.value }))}
-              />
+              <input className="form-input" type="number" value={form.rated_power} onChange={e => setForm(p => ({ ...p, rated_power: e.target.value }))} />
             </div>
             <div className="form-group">
               <label className="form-label">Rated Voltage (V)</label>
-              <input
-                className="form-input"
-                type="number"
-                value={form.rated_voltage}
-                onChange={e => setForm(p => ({ ...p, rated_voltage: e.target.value }))}
-              />
+              <input className="form-input" type="number" value={form.rated_voltage} onChange={e => setForm(p => ({ ...p, rated_voltage: e.target.value }))} />
             </div>
           </div>
         </form>

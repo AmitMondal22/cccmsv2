@@ -86,10 +86,14 @@
   --t-med:   250ms ease;
   --t-slow:  400ms ease;
 
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: Arial, Helvetica, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
   color: var(--text-primary);
   background: var(--bg-primary);
+}
+
+body, button, input, select, textarea {
+  font-family: Arial, Helvetica, 'Segoe UI', Roboto, sans-serif;
 }
 
 [data-theme="light"] {
@@ -1775,7 +1779,7 @@ a:hover { color: var(--brand-hover); }
 
 .diag-row:last-child { border-bottom: none; }
 .diag-key { font-size: 12px; color: var(--text-secondary); }
-.diag-val { font-size: 12px; color: var(--text-primary); font-weight: 500; font-family: 'Monaco', 'Courier New', monospace; }
+.diag-val { font-size: 12px; color: var(--text-primary); font-weight: 500; font-family: inherit; }
 
 /* ═══════════════════════════════════════════════════
    CHECKBOX
