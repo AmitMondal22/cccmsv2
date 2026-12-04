@@ -8,6 +8,7 @@ export const deleteCCMS = (id) => client.delete(`/ccms/${id}`);
 export const controlCCMS = (id, data) => client.post(`/ccms/${id}/control`, data);
 export const getCCMSTelemetry = (id, params) => client.get(`/ccms/${id}/telemetry`, { params });
 export const getCCMSEnergySummary = (id, params) => client.get(`/ccms/${id}/energy-summary`, { params });
+export const getCCMSEnergyAnalytics = (id, params) => client.get(`/ccms/${id}/energy-analytics`, { params });
 export const getCCMSReconciliation = (id, params) => client.get(`/ccms/${id}/reconciliation`, { params });
 export const getCCMSActivity = (id) => client.get(`/ccms/${id}/activity`);
 export const getCCMSHierarchy = (id) => client.get(`/ccms/${id}/hierarchy`);

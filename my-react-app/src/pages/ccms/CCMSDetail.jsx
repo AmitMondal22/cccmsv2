@@ -6,19 +6,23 @@ import {
   Activity, ShieldAlert, Power, Layers,
   DollarSign, ArrowUpRight, SlidersHorizontal,
   Settings, History, Building2, Check, ShieldCheck, Cpu, Lightbulb,
-  Network, GitBranch, Plus, Trash2
+  Network, GitBranch, Plus, Trash2, Gauge, ExternalLink, Hand, Calendar
 } from 'lucide-react';
 import Modal from '../../components/common/Modal.jsx';
 import CCMSActivityLog from '../../components/ccms/CCMSActivityLog.jsx';
 import CCMSPhaseHierarchy from '../../components/ccms/CCMSPhaseHierarchy.jsx';
 import CCMSScheduleEngine from '../../components/ccms/CCMSScheduleEngine.jsx';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, BarChart, Bar } from 'recharts';
+import {
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+  BarChart, Bar, AreaChart, Area, ComposedChart, PieChart, Pie, Cell, Brush, ReferenceLine
+} from 'recharts';
 import {
   getCCMS,
   updateCCMS,
   controlCCMS,
   getCCMSTelemetry,
   getCCMSEnergySummary,
+  getCCMSEnergyAnalytics,
   getCCMSReconciliation,
   getCCMSActivity,
   getCCMSHierarchy,
@@ -32,9 +36,7 @@ const TABS = [
   { id: 'control',        label: 'Control & Schedule',     icon: Sliders       },
   { id: 'hierarchy',      label: 'Phase & Device Tree',    icon: GitBranch     },
   { id: 'overview',       label: 'Dashboard',              icon: Activity      },
-  { id: 'assets',         label: 'Connected Lights',       icon: Layers        },
   { id: 'reconciliation', label: 'Energy Analytics',       icon: BarChart3     },
-  { id: 'billing',        label: 'Billing & Tariff',       icon: DollarSign    },
   { id: 'faults',         label: 'Faults & Alarms',        icon: ShieldAlert   },
   { id: 'activity',       label: 'Audit & Activity',       icon: History       },
   { id: 'settings',       label: 'Station Settings',       icon: Settings      },
@@ -67,204 +69,143 @@ const PHASE_COLORS = {
   },
 };
 
-function PhaseControlCard({ phase, voltage, current, power, pf, switchOn, onToggle, executing }) {
+function calcSunTimesIST(latInput, lonInput, onOffsetMin = 0, offOffsetMin = 0) {
+  const lat = Number(latInput) || 22.5726;
+  const lon = Number(lonInput) || 88.3639;
+  const now = new Date();
+  const start = new Date(now.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((now - start) / 86400000);
+  const rad = Math.PI / 180;
+  const decl = 23.44 * Math.sin(rad * (360 / 365) * (dayOfYear - 81));
+  const latRad = lat * rad;
+  const declRad = decl * rad;
+  const cosH = Math.max(-0.99, Math.min(0.99, (Math.cos(90.833 * rad) - Math.sin(latRad) * Math.sin(declRad)) / (Math.cos(latRad) * Math.cos(declRad))));
+  const hourAngleDeg = Math.acos(cosH) / rad;
+  const solarNoonUtcMin = 720 - 4 * lon;
+  const istOffsetMin = 330; // +05:30
+  const sunriseMin = Math.round(solarNoonUtcMin - hourAngleDeg * 4 + istOffsetMin + Number(offOffsetMin || 0));
+  const sunsetMin = Math.round(solarNoonUtcMin + hourAngleDeg * 4 + istOffsetMin + Number(onOffsetMin || 0));
+
+  const fmt = (totalMin) => {
+    const m = ((totalMin % 1440) + 1440) % 1440;
+    const h24 = Math.floor(m / 60);
+    const min = m % 60;
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${String(h12).padStart(2, '0')}:${String(min).padStart(2, '0')} ${ampm}`;
+  };
+
+  return { sunrise: fmt(sunriseMin), sunset: fmt(sunsetMin) };
+}
+
+function PhaseControlCard({ phase, voltage, current, power, switchOn, onControlClick }) {
   const meta = PHASE_COLORS[phase] || PHASE_COLORS.R;
   const numVoltage = voltage != null ? Number(voltage) : 230.0;
   const numCurrent = current != null ? Number(current) : 12.4;
   const numPower = power != null ? Number(power) : +(numVoltage * numCurrent * 0.94 / 1000);
-  const numPf = pf != null ? Number(pf) : 0.96;
-  const isHealthy = numVoltage >= 180 && numVoltage <= 260;
-
-  // Approximate load % based on typical 30A contactor rating
-  const loadPct = Math.min(100, Math.round((numCurrent / 30) * 100));
+  const phaseTitle = phase === 'R' ? 'Phase R (Red)' : phase === 'Y' ? 'Phase Y (Yellow)' : 'Phase B (Blue)';
 
   return (
     <div style={{
       background: 'var(--bg-card)',
-      border: `1.5px solid ${switchOn ? meta.bd : 'var(--border)'}`,
-      borderRadius: 16,
-      padding: '20px 22px',
+      border: `1.5px solid ${meta.bd}`,
+      borderRadius: 14,
+      overflow: 'hidden',
       display: 'flex',
       flexDirection: 'column',
-      justifyContent: 'space-between',
-      gap: 16,
-      boxShadow: switchOn ? `0 6px 20px ${meta.glow}, 0 2px 6px rgba(0,0,0,0.04)` : '0 2px 8px rgba(0,0,0,0.02)',
-      position: 'relative',
-      overflow: 'hidden',
-      transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+      boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
     }}>
-      {/* Subtle top ambient accent bar */}
+      {/* Soft tinted header */}
       <div style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        height: 4,
-        background: switchOn ? `linear-gradient(90deg, ${meta.bd}, #10b981)` : 'var(--border)',
-      }} />
-
-      <div>
-        {/* Phase Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{
-              width: 38,
-              height: 38,
-              borderRadius: 10,
-              background: meta.bg,
-              border: `1.5px solid ${meta.bd}`,
-              color: meta.tx,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 16,
-              fontWeight: 900,
-              boxShadow: `0 2px 8px ${meta.bg}`,
-            }}>
-              {phase}
-            </div>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                PHASE {phase}
-                <span style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: '50%',
-                  background: switchOn ? '#10b981' : '#64748b',
-                  boxShadow: switchOn ? '0 0 8px #10b981' : 'none',
-                }} />
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                {meta.label}
-              </div>
-            </div>
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        padding: '12px 16px',
+        background: meta.bg,
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{
+            width: 28,
+            height: 28,
+            borderRadius: '50%',
+            background: meta.bd,
+            color: '#fff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 13,
+            fontWeight: 700,
+          }}>
+            {phase}
           </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-            <span style={{
-              fontSize: 10,
-              fontWeight: 800,
-              padding: '3px 8px',
-              borderRadius: 6,
-              background: switchOn ? 'rgba(16,185,129,0.15)' : 'rgba(100,116,139,0.12)',
-              color: switchOn ? '#10b981' : '#64748b',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              letterSpacing: '0.04em',
-            }}>
-              {switchOn ? <Zap size={11} style={{ fill: '#10b981' }} /> : <Power size={11} />}
-              {switchOn ? 'ENERGIZED' : 'DISENGAGED'}
-            </span>
-            <span style={{ fontSize: 10, color: isHealthy ? '#10b981' : '#ef4444', fontWeight: 600 }}>
-              {isHealthy ? '● Normal Voltage' : '▲ Range Warning'}
-            </span>
-          </div>
+          <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+            {phaseTitle}
+          </span>
         </div>
 
-        {/* 4 Realtime Electrical Metrics Tiles */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10, marginBottom: 6 }}>
-          {/* Voltage */}
-          <div style={{
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border)',
-            padding: '10px 12px',
-            borderRadius: 10,
-          }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 2 }}>
-              Phase Voltage
-            </div>
-            <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1.1 }}>
-              {numVoltage.toFixed(1)} <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>V</span>
-            </div>
-            <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginTop: 3 }}>
-              Nominal 230V ±5%
-            </div>
-          </div>
-
-          {/* Current */}
-          <div style={{
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border)',
-            padding: '10px 12px',
-            borderRadius: 10,
-          }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 2 }}>
-              Feeder Current
-            </div>
-            <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1.1 }}>
-              {numCurrent.toFixed(1)} <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>A</span>
-            </div>
-            <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginTop: 3 }}>
-              {loadPct}% Contactor Load
-            </div>
-          </div>
-
-          {/* Active Power */}
-          <div style={{
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border)',
-            padding: '10px 12px',
-            borderRadius: 10,
-          }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 2 }}>
-              Active Load
-            </div>
-            <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.1 }}>
-              {numPower.toFixed(2)} <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>kW</span>
-            </div>
-            <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginTop: 3 }}>
-              Realtime Power
-            </div>
-          </div>
-
-          {/* Power Factor */}
-          <div style={{
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border)',
-            padding: '10px 12px',
-            borderRadius: 10,
-          }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 2 }}>
-              Power Factor
-            </div>
-            <div style={{ fontSize: 17, fontWeight: 800, color: '#10b981', lineHeight: 1.1 }}>
-              {numPf.toFixed(2)}
-            </div>
-            <div style={{ fontSize: 10, color: '#10b981', fontWeight: 600, marginTop: 3 }}>
-              Optimal (cos φ)
-            </div>
-          </div>
-        </div>
+        <span style={{
+          fontSize: 11,
+          fontWeight: 700,
+          padding: '3px 10px',
+          borderRadius: 999,
+          background: switchOn ? 'rgba(16,185,129,0.16)' : 'rgba(100,116,139,0.14)',
+          color: switchOn ? '#059669' : '#64748b',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 5,
+        }}>
+          <span style={{ width: 6, height: 6, borderRadius: '50%', background: switchOn ? '#10b981' : '#64748b' }} />
+          {switchOn ? 'Energized' : 'Off'}
+        </span>
       </div>
 
-      {/* Contactor Action Switch Button */}
-      <button
-        onClick={() => onToggle(phase, !switchOn)}
-        disabled={executing}
-        style={{
-          width: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
+      {/* Metrics Row */}
+      <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, 1fr)',
           gap: 8,
-          padding: '12px 16px',
+          background: 'var(--bg-secondary)',
+          border: '1px solid var(--border)',
           borderRadius: 10,
-          fontSize: 12,
-          fontWeight: 800,
-          letterSpacing: '0.03em',
-          cursor: executing ? 'not-allowed' : 'pointer',
-          transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-          background: switchOn ? '#10b981' : 'var(--bg-secondary)',
-          color: switchOn ? '#ffffff' : 'var(--text-primary)',
-          border: `1.5px solid ${switchOn ? '#059669' : 'var(--border)'}`,
-          boxShadow: switchOn ? '0 4px 14px rgba(16,185,129,0.32)' : 'none',
-          opacity: executing ? 0.7 : 1,
-        }}
-      >
-        <Power size={14} />
-        {switchOn ? `PHASE ${phase} CONTACTOR IS ON` : `TURN ON PHASE ${phase} CONTACTOR`}
-      </button>
+          padding: '10px 12px',
+        }}>
+          <div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Voltage</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>
+              {numVoltage.toFixed(1)} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>V</span>
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Current</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>
+              {numCurrent.toFixed(1)} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>A</span>
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Load</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>
+              {numPower.toFixed(2)} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>kW</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Status & View Lights */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 12, fontWeight: 600, color: switchOn ? '#059669' : '#64748b' }}>
+            {switchOn ? '● Feeder Active' : '○ Feeder OFF'}
+          </span>
+
+          <button
+            type="button"
+            onClick={onControlClick}
+            className="btn btn-secondary btn-sm"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}
+          >
+            <ExternalLink size={12} /> View Lights
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -297,6 +238,8 @@ export default function CCMSDetail() {
   const [offOffset, setOffOffset] = useState(5);
   const [manualOnTime, setManualOnTime] = useState('18:30');
   const [manualOffTime, setManualOffTime] = useState('05:30');
+  const [autoLat, setAutoLat] = useState('22.5726');
+  const [autoLon, setAutoLon] = useState('88.3639');
   const [executing, setExecuting] = useState(false);
   const [cmdOk, setCmdOk] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
@@ -305,8 +248,8 @@ export default function CCMSDetail() {
   // Filter for assets
   const [phaseFilter, setPhaseFilter] = useState('ALL');
 
-  const loadCCMS = useCallback(async () => {
-    setLoading(true);
+  const loadCCMS = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await getCCMS(id);
       const d = res.data?.id !== undefined ? res.data : (res.data?.data || res.data);
@@ -322,6 +265,8 @@ export default function CCMSDetail() {
       setOffOffset(d.off_offset_minutes ?? 5);
       setManualOnTime(d.manual_on_time || '18:30');
       setManualOffTime(d.manual_off_time || '05:30');
+      setAutoLat(d.latitude != null ? String(d.latitude) : '22.5726');
+      setAutoLon(d.longitude != null ? String(d.longitude) : '88.3639');
       setForm({
         name: d.name || '',
         latitude: d.latitude || '',
@@ -336,9 +281,9 @@ export default function CCMSDetail() {
         energy_rate_kwh: d.energy_rate_kwh || 8.50,
       });
     } catch {
-      setCcms(null);
+      if (!silent) setCcms(null);
     }
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [id]);
 
   // ── Add / Map ILM Light under 3-Phase CCMS State & Handlers ──────────
@@ -446,6 +391,42 @@ export default function CCMSDetail() {
     }
   }, [id]);
 
+  // Advanced Energy Analytics State & Loader (stable callback so changing filters never reloads page)
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('daily');
+  const [analyticsFrom, setAnalyticsFrom] = useState(() => new Date(Date.now() - 14 * 864e5).toISOString().split('T')[0]);
+  const [analyticsTo, setAnalyticsTo] = useState(() => new Date().toISOString().split('T')[0]);
+  const [analyticsChartType, setAnalyticsChartType] = useState('bar'); // 'bar' | 'line' | 'area' | 'composed' | 'pie'
+  const [analyticsData, setAnalyticsData] = useState(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
+  const [visibleSeries, setVisibleSeries] = useState({
+    ccms_kwh: true,
+    ilm_kwh: true,
+    diff_kwh: true,
+    load_kw: true,
+    peak_kw: true,
+  });
+
+  const toggleSeries = (key) => {
+    setVisibleSeries(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const loadAnalytics = useCallback(async (p = 'daily', f = '', t = '') => {
+    setLoadingAnalytics(true);
+    try {
+      const params = { period: p };
+      if (p === 'custom' && f && t) {
+        params.from = f;
+        params.to = t;
+      }
+      const r = await getCCMSEnergyAnalytics(id, params);
+      setAnalyticsData(r.data || null);
+    } catch {
+      setAnalyticsData(null);
+    } finally {
+      setLoadingAnalytics(false);
+    }
+  }, [id]);
+
   const loadHierarchy = useCallback(async () => {
     setLoadingHierarchy(true);
     try {
@@ -474,8 +455,9 @@ export default function CCMSDetail() {
     loadTelemetry();
     loadEnergy();
     loadRecon();
+    loadAnalytics('daily');
     loadActivity();
-  }, [id, loadCCMS, loadHierarchy, loadTelemetry, loadEnergy, loadRecon, loadActivity]);
+  }, [id, loadCCMS, loadHierarchy, loadTelemetry, loadEnergy, loadRecon, loadAnalytics, loadActivity]);
 
   const sendControl = async (mode, phases = phaseStates, dim = dimLevel) => {
     setExecuting(true);
@@ -496,7 +478,7 @@ export default function CCMSDetail() {
       if (dim != null) setDimLevel(dim);
       setCmdOk(true);
       setTimeout(() => setCmdOk(false), 3000);
-      loadCCMS();
+      loadCCMS(true);
       loadHierarchy();
       loadActivity();
     } catch (e) {
@@ -533,8 +515,9 @@ export default function CCMSDetail() {
         manual_off_time: manualOffTime,
       };
 
+      const resolvedMode = payload.mode || payload.schedule_mode || controlMode;
       await controlCCMS(id, {
-        mode: payload.mode || controlMode,
+        mode: resolvedMode,
         phase_r: payload.phase_r ?? phaseStates.R,
         phase_y: payload.phase_y ?? phaseStates.Y,
         phase_b: payload.phase_b ?? phaseStates.B,
@@ -546,6 +529,7 @@ export default function CCMSDetail() {
         latitude: payload.latitude,
         longitude: payload.longitude,
       });
+      setControlMode(resolvedMode);
 
       if (payload.mode) setControlMode(payload.mode);
       if (payload.on_offset_minutes != null) setOnOffset(payload.on_offset_minutes);
@@ -555,7 +539,7 @@ export default function CCMSDetail() {
 
       setSaveMsg('Operating schedule applied and verified on hardware!');
       setTimeout(() => setSaveMsg(''), 4000);
-      loadCCMS();
+      loadCCMS(true);
       loadHierarchy();
       loadActivity();
     } catch {
@@ -578,7 +562,7 @@ export default function CCMSDetail() {
         energy_rate_kwh: parseFloat(form.energy_rate_kwh) || 8.50
       });
       setEditing(false);
-      loadCCMS();
+      loadCCMS(true);
       loadHierarchy();
       loadActivity();
     } catch (err) {
@@ -796,13 +780,13 @@ export default function CCMSDetail() {
 
       {/* TAB 1: CONTROL & SCHEDULE */}
       {tab === 'control' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {cmdOk && (
             <div style={{
               background: 'rgba(16,185,129,0.12)',
               border: '1px solid #10b981',
               borderRadius: 10,
-              padding: '12px 16px',
+              padding: '10px 16px',
               color: '#10b981',
               display: 'flex',
               alignItems: 'center',
@@ -814,148 +798,303 @@ export default function CCMSDetail() {
             </div>
           )}
 
+          {/* Top 7 Centered Electrical KPI Cards */}
+          {(() => {
+            const avgVoltage = el.voltage_r != null
+              ? +((Number(el.voltage_r || 0) + Number(el.voltage_y || el.voltage_r || 0) + Number(el.voltage_b || el.voltage_r || 0)) / 3).toFixed(2)
+              : 231.80;
+            const totalCurrent = el.current_r != null
+              ? +(Number(el.current_r || 0) + Number(el.current_y || 0) + Number(el.current_b || 0)).toFixed(2)
+              : 12.40;
+            const activePowerW = el.total_active_power != null
+              ? +(Number(el.total_active_power) * 1000).toFixed(2)
+              : 2680.00;
+            const avgPf = el.power_factor_avg != null ? Number(el.power_factor_avg).toFixed(2) : '0.95';
+            const freqHz = el.frequency_hz != null ? Number(el.frequency_hz).toFixed(2) : '50.00';
+            const cumEnergy = el.energy_kwh != null ? Number(el.energy_kwh).toFixed(2) : '61.16';
+            const burnHours = ccms.burn_hours != null ? Number(ccms.burn_hours).toFixed(2) : '550.00';
 
+            const kpis = [
+              { val: avgVoltage.toFixed(2), unit: 'V',   label: 'VOLTAGE',           sub: 'Safe (190-255V)',    color: '#0ea5e9' },
+              { val: totalCurrent.toFixed(2), unit: 'A', label: 'CURRENT',           sub: 'Load Current',       color: '#10b981' },
+              { val: activePowerW.toFixed(2), unit: 'W', label: 'ACTIVE POWER',      sub: '',                   color: '#f97316' },
+              { val: avgPf,                  unit: '',   label: 'POWER FACTOR',      sub: '',                   color: '#a855f7' },
+              { val: freqHz,                 unit: 'Hz', label: 'GRID FREQ',         sub: 'Nominal 50Hz',       color: '#0ea5e9' },
+              { val: cumEnergy,              unit: 'kWh',label: 'CUMULATIVE ENERGY', sub: 'Total Consumption',  color: '#f59e0b' },
+              { val: burnHours,              unit: 'h',  label: 'BURN HOURS',        sub: 'Lifetime Operation', color: '#ec4899' },
+            ];
 
-          {/* Individual Phase Contactors & Realtime Load */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 12,
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border)',
-              borderRadius: 14,
-              padding: '14px 18px',
-              boxShadow: '0 2px 6px rgba(0,0,0,0.02)'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 8,
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border)',
-                  color: 'var(--brand)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}>
-                  <Cpu size={18} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    Individual Phase Contactors & Realtime Load
-                    <span style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      padding: '2px 8px',
+            return (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
+                {kpis.map((k) => (
+                  <div
+                    key={k.label}
+                    style={{
+                      background: 'var(--bg-card)',
+                      border: '1px solid var(--border)',
                       borderRadius: 12,
-                      background: activePhaseCount === 3 ? 'rgba(16,185,129,0.12)' : activePhaseCount === 0 ? 'rgba(239,68,68,0.12)' : 'rgba(245,158,11,0.12)',
-                      color: activePhaseCount === 3 ? '#10b981' : activePhaseCount === 0 ? '#ef4444' : '#f59e0b'
-                    }}>
-                      {activePhaseCount}/3 Phases Active
-                    </span>
+                      padding: '16px 12px',
+                      textAlign: 'center',
+                      boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <div style={{ fontSize: 22, fontWeight: 800, color: k.color, lineHeight: 1.15 }}>
+                      {k.val}
+                      {k.unit && <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginLeft: 3 }}>{k.unit}</span>}
+                    </div>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '0.4px', marginTop: 2 }}>
+                      {k.label}
+                    </div>
+                    {k.sub && (
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                        {k.sub}
+                      </div>
+                    )}
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    Independent telemetry metering, contactor feedback, and load status per phase.
-                  </div>
-                </div>
+                ))}
               </div>
+            );
+          })()}
 
-              {/* Quick Master Switches */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button
-                  onClick={() => handleMasterToggle(true)}
-                  disabled={executing}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: 8,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    background: '#10b981',
-                    color: '#ffffff',
-                    border: '1px solid #059669',
-                    cursor: executing ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    boxShadow: '0 2px 8px rgba(16,185,129,0.25)',
-                    opacity: executing ? 0.7 : 1
-                  }}
-                >
-                  <Power size={13} /> All 3 Phases ON
-                </button>
-                <button
-                  onClick={() => handleMasterToggle(false)}
-                  disabled={executing}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: 8,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    background: 'var(--bg-secondary)',
-                    color: '#ef4444',
-                    border: '1px solid var(--border)',
-                    cursor: executing ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    opacity: executing ? 0.7 : 1
-                  }}
-                >
-                  <Power size={13} /> All OFF
-                </button>
-              </div>
-            </div>
-
-            {/* 3 Phase Cards Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 16 }}>
-              <PhaseControlCard
-                phase="R"
-                voltage={el.voltage_r ?? el.vr}
-                current={el.current_r ?? el.ir}
-                power={el.active_power_r}
-                pf={el.pf_r}
-                switchOn={phaseStates.R}
-                onToggle={handleTogglePhase}
-                executing={executing}
-              />
-              <PhaseControlCard
-                phase="Y"
-                voltage={el.voltage_y ?? el.vy}
-                current={el.current_y ?? el.iy}
-                power={el.active_power_y}
-                pf={el.pf_y}
-                switchOn={phaseStates.Y}
-                onToggle={handleTogglePhase}
-                executing={executing}
-              />
-              <PhaseControlCard
-                phase="B"
-                voltage={el.voltage_b ?? el.vb}
-                current={el.current_b ?? el.ib}
-                power={el.active_power_b}
-                pf={el.pf_b}
-                switchOn={phaseStates.B}
-                onToggle={handleTogglePhase}
-                executing={executing}
-              />
-            </div>
+          {/* 3-Phase Cards Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
+            <PhaseControlCard
+              phase="R"
+              voltage={el.voltage_r ?? el.vr}
+              current={el.current_r ?? el.ir}
+              power={el.active_power_r}
+              switchOn={phaseStates.R}
+              onToggle={handleTogglePhase}
+              onControlClick={() => setTab('hierarchy')}
+              executing={executing}
+            />
+            <PhaseControlCard
+              phase="Y"
+              voltage={el.voltage_y ?? el.vy}
+              current={el.current_y ?? el.iy}
+              power={el.active_power_y}
+              switchOn={phaseStates.Y}
+              onToggle={handleTogglePhase}
+              onControlClick={() => setTab('hierarchy')}
+              executing={executing}
+            />
+            <PhaseControlCard
+              phase="B"
+              voltage={el.voltage_b ?? el.vb}
+              current={el.current_b ?? el.ib}
+              power={el.active_power_b}
+              switchOn={phaseStates.B}
+              onToggle={handleTogglePhase}
+              onControlClick={() => setTab('hierarchy')}
+              executing={executing}
+            />
           </div>
 
-          {/* OPERATING SCHEDULE & ASTRONOMICAL ENGINE (3 SIMPLE MODES) */}
-          <CCMSScheduleEngine
-            ccms={ccms}
-            onSaveSchedule={handleSaveSchedule}
-            saving={savingCtrl}
-            saveMessage={saveMsg}
-            phaseStates={phaseStates}
-            onTogglePhase={handleTogglePhase}
-            onMasterToggle={handleMasterToggle}
-            executing={executing}
-          />
+          {/* Bottom 2-Column Section: Operating Mode + Mode-Specific Control Panel */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, alignItems: 'start' }}>
+            {/* Left: Operating Mode Card */}
+            <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                <Settings size={18} color="#2563eb" /> Operating Mode
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {[
+                  { key: 'manual',       label: 'Manual Mode',    desc: 'Manually switch ON / OFF',                icon: Sliders,  color: '#2563eb' },
+                  { key: 'auto',         label: 'Scheduled Mode', desc: 'Daily fixed ON and OFF time',             icon: Calendar, color: '#64748b' },
+                  { key: 'astronomical', label: 'Automatic Mode', desc: 'Auto ON & OFF by latitude / longitude',   icon: Sun,      color: '#f59e0b' },
+                ].map((m) => {
+                  const Icon = m.icon;
+                  const active = controlMode === m.key;
+                  return (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => {
+                        setControlMode(m.key);
+                        handleSaveSchedule({ mode: m.key, schedule_mode: m.key });
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 12,
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        border: active ? '1.5px solid #2563eb' : '1px solid var(--border)',
+                        background: active ? 'rgba(37,99,235,0.08)' : 'var(--bg-secondary)',
+                      }}
+                    >
+                      <div style={{ width: 32, height: 32, borderRadius: 8, background: 'var(--bg-card)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: active ? '#2563eb' : m.color }}>
+                        <Icon size={16} />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, color: active ? '#2563eb' : 'var(--text-primary)' }}>{m.label}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{m.desc}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {saveMsg && (
+                <div style={{ fontSize: 12, color: '#10b981', fontWeight: 600 }}>{saveMsg}</div>
+              )}
+            </div>
+
+            {/* Right: Dynamic Control Card Based on Selected Operating Mode */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* 1. MANUAL MODE -> Show Single Master ON / OFF Control */}
+              {controlMode === 'manual' && (
+                <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      <Hand size={18} color="#2563eb" /> Manual Light Control
+                    </div>
+                    <span style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      padding: '3px 10px',
+                      borderRadius: 999,
+                      background: activePhaseCount > 0 ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.12)',
+                      color: activePhaseCount > 0 ? '#059669' : '#dc2626',
+                    }}>
+                      {activePhaseCount > 0 ? 'Lights ON' : 'Lights OFF'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                    Single button to switch all CCMS street lights ON or OFF together.
+                  </div>
+                  <button
+                    type="button"
+                    disabled={executing}
+                    onClick={() => handleMasterToggle(!(activePhaseCount > 0))}
+                    style={{
+                      width: '100%',
+                      padding: '13px 16px',
+                      borderRadius: 10,
+                      border: activePhaseCount > 0 ? '1.5px solid #fca5a5' : 'none',
+                      background: activePhaseCount > 0 ? '#ef4444' : '#16a34a',
+                      color: '#ffffff',
+                      fontSize: 14,
+                      fontWeight: 700,
+                      cursor: executing ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                      opacity: executing ? 0.7 : 1,
+                      boxShadow: activePhaseCount > 0
+                        ? '0 4px 12px rgba(239,68,68,0.28)'
+                        : '0 4px 12px rgba(22,163,74,0.28)',
+                    }}
+                  >
+                    <Power size={16} />
+                    {executing
+                      ? 'Switching...'
+                      : activePhaseCount > 0
+                        ? 'Turn OFF Lights'
+                        : 'Turn ON Lights'}
+                  </button>
+                </div>
+              )}
+
+              {/* 2. SCHEDULED MODE -> Show ON Time and OFF Time Inputs */}
+              {controlMode === 'auto' && (
+                <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                    <Calendar size={18} color="#2563eb" /> Daily Schedule Time (ON / OFF)
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                    Enter fixed daily ON and OFF times for automatic switching.
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div>
+                      <label className="form-label" style={{ fontSize: 12 }}>Light ON Time</label>
+                      <input type="time" className="form-input" value={manualOnTime} onChange={e => setManualOnTime(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="form-label" style={{ fontSize: 12 }}>Light OFF Time</label>
+                      <input type="time" className="form-input" value={manualOffTime} onChange={e => setManualOffTime(e.target.value)} />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ width: '100%', justifyContent: 'center' }}
+                    disabled={savingCtrl}
+                    onClick={() => handleSaveSchedule({ mode: 'auto', schedule_mode: 'auto', manual_on_time: manualOnTime, manual_off_time: manualOffTime })}
+                  >
+                    <Save size={14} /> {savingCtrl ? 'Saving Schedule...' : 'Save Schedule Time'}
+                  </button>
+                </div>
+              )}
+
+              {/* 3. AUTOMATIC MODE (ASTRONOMICAL) -> Lat / Long -> Automatic ON & OFF Time */}
+              {controlMode === 'astronomical' && (() => {
+                const sunTimes = calcSunTimesIST(autoLat, autoLon, onOffset, offOffset);
+                return (
+                  <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      <Sun size={18} color="#f59e0b" /> Astronomical Auto Mode (Lat / Long)
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                      Automatically calculates daily ON (Sunset) and OFF (Sunrise) times from coordinates.
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                      <div>
+                        <label className="form-label" style={{ fontSize: 12 }}>Latitude</label>
+                        <input type="number" step="0.0001" className="form-input" value={autoLat} onChange={e => setAutoLat(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ fontSize: 12 }}>Longitude</label>
+                        <input type="number" step="0.0001" className="form-input" value={autoLon} onChange={e => setAutoLon(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ fontSize: 12 }}>Sunset ON Offset (min)</label>
+                        <input type="number" className="form-input" value={onOffset} onChange={e => setOnOffset(e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ fontSize: 12 }}>Sunrise OFF Offset (min)</label>
+                        <input type="number" className="form-input" value={offOffset} onChange={e => setOffOffset(e.target.value)} />
+                      </div>
+                    </div>
+
+                    <div style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+                      padding: '10px 14px', borderRadius: 8, background: 'var(--bg-secondary)', border: '1px solid var(--border)', fontSize: 12.5,
+                    }}>
+                      <span>Auto ON (Sunset): <strong style={{ color: '#f59e0b' }}>{sunTimes.sunset}</strong></span>
+                      <span>Auto OFF (Sunrise): <strong style={{ color: '#2563eb' }}>{sunTimes.sunrise}</strong></span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ width: '100%', justifyContent: 'center' }}
+                      disabled={savingCtrl}
+                      onClick={() => handleSaveSchedule({
+                        mode: 'astronomical',
+                        schedule_mode: 'astronomical',
+                        latitude: parseFloat(autoLat),
+                        longitude: parseFloat(autoLon),
+                        on_offset_minutes: onOffset,
+                        off_offset_minutes: offOffset,
+                      })}
+                    >
+                      <Save size={14} /> {savingCtrl ? 'Saving Location...' : 'Save Lat/Long & Auto Mode'}
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
         </div>
       )}
 
@@ -1041,270 +1180,460 @@ export default function CCMSDetail() {
             </div>
           </div>
 
-          {/* Telemetry Chart */}
-          <div style={{ ...cardStyle }}>
-            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 16, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <TrendingUp size={16} style={{ color: 'var(--brand)' }} /> 24-Hour Voltage & Load Telemetry
-            </div>
-            <div style={{ width: '100%', height: 320 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={telemetry.length > 0 ? telemetry : [
-                  { time: '00:00', vr: 232, vy: 230, vb: 228, power: 8.4 },
-                  { time: '04:00', vr: 234, vy: 231, vb: 229, power: 8.2 },
-                  { time: '08:00', vr: 228, vy: 225, vb: 224, power: 0.2 },
-                  { time: '12:00', vr: 226, vy: 224, vb: 222, power: 0.0 },
-                  { time: '16:00', vr: 229, vy: 227, vb: 225, power: 0.0 },
-                  { time: '20:00', vr: 230, vy: 228, vb: 226, power: 8.6 },
-                ]}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
-                  <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} />
-                  <YAxis yAxisId="left" stroke="var(--text-muted)" fontSize={11} domain={[200, 260]} />
-                  <YAxis yAxisId="right" orientation="right" stroke="var(--text-muted)" fontSize={11} domain={[0, 15]} />
-                  <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
-                  <Legend />
-                  <Line yAxisId="left" type="monotone" dataKey="vr" name="Voltage R (V)" stroke="#ef4444" strokeWidth={2} dot={false} />
-                  <Line yAxisId="left" type="monotone" dataKey="vy" name="Voltage Y (V)" stroke="#f59e0b" strokeWidth={2} dot={false} />
-                  <Line yAxisId="left" type="monotone" dataKey="vb" name="Voltage B (V)" stroke="#3b82f6" strokeWidth={2} dot={false} />
-                  <Line yAxisId="right" type="monotone" dataKey="power" name="Active kW" stroke="#10b981" strokeWidth={2} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+          {/* Telemetry Charts: Voltage (V), Current (A), Power (W) */}
+          {(() => {
+            const chartData = telemetry.length > 0
+              ? [...telemetry].reverse().map((row) => {
+                  const vr = Number(row.voltage_r) || 0;
+                  const vy = Number(row.voltage_y) || 0;
+                  const vb = Number(row.voltage_b) || 0;
+                  const ir = Number(row.current_r) || 0;
+                  const iy = Number(row.current_y) || 0;
+                  const ib = Number(row.current_b) || 0;
+                  const kw = Number(row.active_power_kw);
+                  const powerW = !isNaN(kw) && kw > 0
+                    ? Math.round(kw * 1000)
+                    : Math.round((vr * ir + vy * iy + vb * ib) * (Number(row.power_factor) || 0.94));
+                  const ts = row.timestamp ? new Date(row.timestamp) : new Date();
+                  return {
+                    time: ts.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }),
+                    vr: +vr.toFixed(1),
+                    vy: +vy.toFixed(1),
+                    vb: +vb.toFixed(1),
+                    ir: +ir.toFixed(2),
+                    iy: +iy.toFixed(2),
+                    ib: +ib.toFixed(2),
+                    powerW,
+                  };
+                })
+              : [
+                  { time: '00:00', vr: 232.1, vy: 231.5, vb: 230.8, ir: 12.4, iy: 11.9, ib: 12.1, powerW: 7940 },
+                  { time: '04:00', vr: 233.4, vy: 232.0, vb: 231.2, ir: 12.1, iy: 11.7, ib: 11.9, powerW: 7810 },
+                  { time: '08:00', vr: 229.8, vy: 228.9, vb: 228.5, ir: 0.4,  iy: 0.3,  ib: 0.4,  powerW: 240  },
+                  { time: '12:00', vr: 228.5, vy: 227.6, vb: 227.1, ir: 0.0,  iy: 0.0,  ib: 0.0,  powerW: 0    },
+                  { time: '16:00', vr: 230.1, vy: 229.4, vb: 228.9, ir: 0.0,  iy: 0.0,  ib: 0.0,  powerW: 0    },
+                  { time: '20:00', vr: 231.8, vy: 231.2, vb: 232.0, ir: 12.6, iy: 12.0, ib: 12.2, powerW: 8080 },
+                ];
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {/* Voltage (V) Chart */}
+                <div style={{ ...cardStyle }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <TrendingUp size={16} style={{ color: 'var(--brand)' }} /> Voltage (V) — 3-Phase Telemetry
+                  </div>
+                  <div style={{ width: '100%', height: 260 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                        <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} />
+                        <YAxis stroke="var(--text-muted)" fontSize={11} domain={['auto', 'auto']} unit=" V" />
+                        <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                        <Legend />
+                        <Line type="monotone" dataKey="vr" name="Phase R Voltage (V)" stroke="#ef4444" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="vy" name="Phase Y Voltage (V)" stroke="#f59e0b" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="vb" name="Phase B Voltage (V)" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* Current (A) & Power (W) Side-by-Side */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16 }}>
+                  <div style={{ ...cardStyle }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Activity size={16} style={{ color: '#2563eb' }} /> Current (A) — 3-Phase Load
+                    </div>
+                    <div style={{ width: '100%', height: 250 }}>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={chartData}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                          <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} />
+                          <YAxis stroke="var(--text-muted)" fontSize={11} unit=" A" />
+                          <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                          <Legend />
+                          <Line type="monotone" dataKey="ir" name="Phase R Current (A)" stroke="#ef4444" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="iy" name="Phase Y Current (A)" stroke="#f59e0b" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="ib" name="Phase B Current (A)" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  <div style={{ ...cardStyle }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Zap size={16} style={{ color: '#10b981' }} /> Power (W) — Active Feeder Load
+                    </div>
+                    <div style={{ width: '100%', height: 250 }}>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={chartData}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                          <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} />
+                          <YAxis stroke="var(--text-muted)" fontSize={11} unit=" W" />
+                          <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                          <Legend />
+                          <Line type="monotone" dataKey="powerW" name="Total Active Power (W)" stroke="#10b981" strokeWidth={2.5} dot={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
-      {/* TAB 4: CONNECTED LIGHTS / ASSETS */}
-      {tab === 'assets' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {['ALL', 'R', 'Y', 'B'].map(p => (
-                <button
-                  key={p}
-                  onClick={() => setPhaseFilter(p)}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: 8,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    background: phaseFilter === p ? 'var(--brand)' : 'var(--bg-secondary)',
-                    color: phaseFilter === p ? '#fff' : 'var(--text-secondary)',
-                    border: `1px solid ${phaseFilter === p ? 'var(--brand)' : 'var(--border)'}`
-                  }}
-                >
-                  {p === 'ALL' ? `All Phases (${allDevices.length})` : `Phase ${p} (${pDev[`${p.toLowerCase()}_devices`]?.length || 0})`}
-                </button>
-              ))}
-            </div>
+      {/* TAB 5: ENERGY ANALYTICS */}
+      {tab === 'reconciliation' && (() => {
+        const summary = analyticsData?.summary || {
+          ccms_kwh: recon_.total_metered_kwh || 1840.5,
+          ilm_kwh: recon_.total_device_kwh || 1785.2,
+          diff_kwh: +(Number(recon_.total_metered_kwh || 1840.5) - Number(recon_.total_device_kwh || 1785.2)).toFixed(2),
+          diff_pct: recon_.variance_pct || 3.0,
+          avg_load_kw: 2.68,
+          peak_load_kw: 3.12,
+          total_ilm_devices: allDevices.length,
+        };
+        const series = analyticsData?.series || [];
+        const phaseBreakdown = analyticsData?.phase_breakdown || [];
+        const ilmList = analyticsData?.ilm_devices || [];
+        const PIE_COLORS = ['#ef4444', '#f59e0b', '#3b82f6'];
+        const efficiencyPct = summary.ccms_kwh > 0 ? Math.min(100, +((summary.ilm_kwh / summary.ccms_kwh) * 100).toFixed(1)) : 0;
+        const avgCcmsSeriesKwh = series.length > 0 ? +(series.reduce((s, x) => s + x.ccms_kwh, 0) / series.length).toFixed(2) : 0;
+        const totalPhaseKwh = phaseBreakdown.reduce((s, p) => s + (p.energy_kwh || 0), 0) || 1;
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Showing {displayedDevices.length} Connected ILM Lights
-              </span>
-              <button
-                className="btn btn-primary btn-sm"
-                onClick={() => openAddIlmModal(phaseFilter === 'ALL' ? 'R' : phaseFilter)}
-                style={{ display: 'flex', alignItems: 'center', gap: 5 }}
-              >
-                <Plus size={13} /> Add ILM Light
-              </button>
-            </div>
-          </div>
+        const cleanCard = {
+          background: 'var(--bg-card)',
+          border: '1px solid var(--border)',
+          borderRadius: 10,
+          padding: 16,
+          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+          fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif",
+        };
 
-          <div style={{ ...cardStyle, padding: 0, overflow: 'hidden' }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-muted)', textAlign: 'left' }}>
-                    <th style={{ padding: '12px 16px' }}>Pole ID / Device</th>
-                    <th style={{ padding: '12px 16px' }}>Phase</th>
-                    <th style={{ padding: '12px 16px' }}>Status</th>
-                    <th style={{ padding: '12px 16px' }}>Wattage</th>
-                    <th style={{ padding: '12px 16px' }}>Dim Level</th>
-                    <th style={{ padding: '12px 16px' }}>Location</th>
-                    <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayedDevices.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        <Lightbulb size={32} style={{ opacity: 0.3, marginBottom: 8 }} />
-                        <div>No light fixtures configured for this phase selection.</div>
-                      </td>
-                    </tr>
-                  ) : (
-                    displayedDevices.map((dev, idx) => {
-                      const phaseMeta = PHASE_COLORS[dev.phase] || PHASE_COLORS.R;
-                      return (
-                        <tr key={dev.id || idx} style={{ borderBottom: '1px solid var(--border)' }}>
-                          <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            <Link to={`/devices/${dev.id}`} style={{ color: 'var(--text-primary)', textDecoration: 'none' }}>
-                              {dev.name || `Pole #${100 + idx}`}
-                            </Link>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>{dev.uid || dev.device_uid || `UID-${dev.id || idx}`}</div>
-                          </td>
-                          <td style={{ padding: '12px 16px' }}>
-                            <select
-                              value={dev.phase || 'R'}
-                              onChange={(e) => handleChangeIlmPhase(dev.id, e.target.value)}
-                              style={{
-                                fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 6,
-                                background: phaseMeta.bg, color: phaseMeta.tx, border: `1px solid ${phaseMeta.bd}`,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <option value="R">Phase R</option>
-                              <option value="Y">Phase Y</option>
-                              <option value="B">Phase B</option>
-                            </select>
-                          </td>
-                          <td style={{ padding: '12px 16px' }}>
-                            <span style={{
-                              fontSize: 11,
-                              fontWeight: 700,
-                              padding: '3px 8px',
-                              borderRadius: 6,
-                              background: dev.status === 'fault' ? 'rgba(239,68,68,0.12)' : 'rgba(16,185,129,0.12)',
-                              color: dev.status === 'fault' ? '#ef4444' : '#10b981'
-                            }}>
-                              {dev.status === 'fault' ? 'Fault' : 'Operating'}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 16px', fontWeight: 600 }}>
-                            {dev.rated_power || dev.wattage || 60} W
-                          </td>
-                          <td style={{ padding: '12px 16px', fontWeight: 600 }}>
-                            {dev.dim_level ?? dimLevel}%
-                          </td>
-                          <td style={{ padding: '12px 16px', color: 'var(--text-secondary)', fontSize: 12 }}>
-                            {dev.location || dev.dcu_name || 'CCMS 3-Phase'}
-                          </td>
-                          <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              title="Unmap ILM from CCMS"
-                              onClick={() => handleRemoveIlmFromCCMS(dev.id)}
-                              style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.35)' }}
-                            >
-                              <Trash2 size={12} /> Unmap
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
+        const exportAnalyticsCsv = () => {
+          const headers = ['Period', 'CCMS Meter (kWh)', 'All ILM Sum (kWh)', 'Difference (kWh)', 'Avg Load (kW)', 'Peak Load (kW)'];
+          const rows = series.map(s => [s.label, s.ccms_kwh, s.ilm_kwh, s.diff_kwh, s.load_kw, s.peak_kw].join(','));
+          const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `ccms-${ccms.uid}-energy-${analyticsPeriod}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        const seriesDefs = [
+          { key: 'ccms_kwh', label: 'CCMS Meter (kWh)', color: '#2563eb' },
+          { key: 'ilm_kwh',  label: 'All ILM Sum (kWh)', color: '#10b981' },
+          { key: 'diff_kwh', label: 'Difference (kWh)', color: '#f59e0b' },
+          { key: 'load_kw',  label: 'Avg Load (kW)', color: '#8b5cf6' },
+          { key: 'peak_kw',  label: 'Peak Load (kW)', color: '#ef4444' },
+        ];
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif" }}>
+            {/* Clean Filter & Chart Controls Card */}
+            <div style={{ ...cleanCard, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>Period</label>
+                    <select
+                      className="form-select"
+                      style={{ minWidth: 165, height: 36, borderRadius: 8 }}
+                      value={analyticsPeriod}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setAnalyticsPeriod(val);
+                        if (val !== 'custom') loadAnalytics(val, analyticsFrom, analyticsTo);
+                      }}
+                    >
+                      <option value="daily">Daily (Last 14 Days)</option>
+                      <option value="weekly">Weekly (Last 8 Weeks)</option>
+                      <option value="monthly">Monthly (Last 6 Months)</option>
+                      <option value="custom">Custom Date Range</option>
+                    </select>
+                  </div>
+
+                  {analyticsPeriod === 'custom' && (
+                    <>
+                      <div>
+                        <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>From</label>
+                        <input type="date" className="form-input" style={{ height: 36, borderRadius: 8 }} value={analyticsFrom} onChange={e => setAnalyticsFrom(e.target.value)} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>To</label>
+                        <input type="date" className="form-input" style={{ height: 36, borderRadius: 8 }} value={analyticsTo} onChange={e => setAnalyticsTo(e.target.value)} />
+                      </div>
+                    </>
                   )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* TAB 5: ENERGY & RECONCILIATION */}
-      {tab === 'reconciliation' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>METERED ENERGY (MONTH)</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 6 }}>
-                {recon_.total_metered_kwh || '1,840.5'} <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>kWh</span>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Main Feeder Revenue Meter</div>
-            </div>
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>AGGREGATED FIXTURE ENERGY</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 6 }}>
-                {recon_.total_device_kwh || '1,785.2'} <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>kWh</span>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Sum of all connected smart drivers</div>
-            </div>
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>LINE LOSS / VARIANCE</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#10b981', marginTop: 6 }}>
-                {recon_.variance_pct ? `${recon_.variance_pct}%` : '3.0%'}
-              </div>
-              <div style={{ fontSize: 12, color: '#10b981', marginTop: 4 }}>Within Normal Limits ({'<'} 5%)</div>
-            </div>
-          </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>Chart Type</label>
+                    <select
+                      className="form-select"
+                      style={{ minWidth: 145, height: 36, borderRadius: 8 }}
+                      value={analyticsChartType}
+                      onChange={(e) => setAnalyticsChartType(e.target.value)}
+                    >
+                      <option value="bar">Bar</option>
+                      <option value="line">Line</option>
+                      <option value="area">Area</option>
+                      <option value="composed">kWh + Load</option>
+                      <option value="pie">Phase Pie</option>
+                    </select>
+                  </div>
 
-          <div style={{ ...cardStyle }}>
-            <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 16, color: 'var(--text-primary)' }}>
-              Daily Energy Comparison (Meter vs Fixtures)
-            </div>
-            <div style={{ width: '100%', height: 300 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={energy.length > 0 ? energy : [
-                  { date: '16 Sep', metered: 62.4, fixtures: 60.5 },
-                  { date: '17 Sep', metered: 61.8, fixtures: 59.9 },
-                  { date: '18 Sep', metered: 63.1, fixtures: 61.2 },
-                  { date: '19 Sep', metered: 62.0, fixtures: 60.1 },
-                  { date: '20 Sep', metered: 60.5, fixtures: 58.8 },
-                  { date: '21 Sep', metered: 61.2, fixtures: 59.4 },
-                  { date: '22 Sep', metered: 62.8, fixtures: 61.0 },
-                ]}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
-                  <XAxis dataKey="date" stroke="var(--text-muted)" fontSize={11} />
-                  <YAxis stroke="var(--text-muted)" fontSize={11} />
-                  <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
-                  <Legend />
-                  <Bar dataKey="metered" name="Feeder Meter (kWh)" fill="var(--brand)" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="fixtures" name="Fixtures Sum (kWh)" fill="#10b981" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ height: 36, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    disabled={loadingAnalytics}
+                    onClick={() => loadAnalytics(analyticsPeriod, analyticsFrom, analyticsTo)}
+                  >
+                    <RefreshCw size={13} /> {loadingAnalytics ? 'Loading...' : 'Fetch Load'}
+                  </button>
+                </div>
 
-      {/* TAB 6: BILLING & TARIFF */}
-      {tab === 'billing' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 12, color: 'var(--text-primary)' }}>
-                Electricity Tariff Details
+                <button type="button" className="btn btn-secondary" style={{ height: 36, borderRadius: 8 }} onClick={exportAnalyticsCsv}>
+                  Export CSV
+                </button>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Energy Rate / Tariff</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>₹{form.energy_rate_kwh || '8.50'} / kWh</strong>
+
+              {/* Simple Line ON / OFF Checkboxes */}
+              {analyticsChartType !== 'pie' && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Visible Lines:</span>
+                  {seriesDefs.map((s) => {
+                    const isOn = !!visibleSeries[s.key];
+                    return (
+                      <label
+                        key={s.key}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 12.5,
+                          color: isOn ? 'var(--text-primary)' : 'var(--text-muted)',
+                          cursor: 'pointer',
+                          userSelect: 'none',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isOn}
+                          onChange={() => toggleSeries(s.key)}
+                          style={{ accentColor: s.color, cursor: 'pointer' }}
+                        />
+                        <span style={{ width: 8, height: 8, borderRadius: '50%', background: s.color }} />
+                        <span>{s.label}</span>
+                      </label>
+                    );
+                  })}
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Contracted Sanctioned Load</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{form.panel_capacity_kva || '45'} kVA</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Billing Cycle</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>1st to End of Month</strong>
-                </div>
-              </div>
+              )}
             </div>
 
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 12, color: 'var(--text-primary)' }}>
-                Estimated Bill Summary
+            {/* 6 Clean KPI Cards */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 12 }}>
+              <div style={{ ...cleanCard, padding: '14px 16px' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>CCMS Meter Energy</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: '#2563eb', marginTop: 4 }}>{summary.ccms_kwh} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>kWh</span></div>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Current Month Units</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{billing.monthly_kwh || '1,840.5'} kWh</strong>
+              <div style={{ ...cleanCard, padding: '14px 16px' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>All ILM Sum Energy</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: '#10b981', marginTop: 4 }}>{summary.ilm_kwh} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>kWh</span></div>
+              </div>
+              <div style={{ ...cleanCard, padding: '14px 16px' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>Energy Difference</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: summary.diff_pct > 8 ? '#ef4444' : '#d97706', marginTop: 4 }}>
+                  {summary.diff_kwh} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>kWh ({summary.diff_pct}%)</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Estimated Energy Charges</span>
-                  <strong style={{ color: 'var(--text-primary)' }}>₹{billing.monthly_bill || '15,644.25'}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Calculated Savings (Dimming)</span>
-                  <strong style={{ color: '#10b981' }}>- ₹4,380.00</strong>
-                </div>
+              </div>
+              <div style={{ ...cleanCard, padding: '14px 16px' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>Peak Load</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: '#ef4444', marginTop: 4 }}>{summary.peak_load_kw} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>kW</span></div>
+              </div>
+              <div style={{ ...cleanCard, padding: '14px 16px' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>Average Load</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: '#6366f1', marginTop: 4 }}>{summary.avg_load_kw} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>kW</span></div>
+              </div>
+              <div style={{ ...cleanCard, padding: '14px 16px' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>System Efficiency</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: '#10b981', marginTop: 4 }}>{efficiencyPct}%</div>
+              </div>
+            </div>
+
+            {/* Main Chart Card */}
+            <div style={{ ...cleanCard }}>
+              <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span>CCMS vs All ILM Devices — Energy &amp; Load</span>
+                {avgCcmsSeriesKwh > 0 && analyticsChartType !== 'pie' && (
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>
+                    Avg CCMS: <strong style={{ color: 'var(--text-primary)' }}>{avgCcmsSeriesKwh} kWh</strong>
+                  </span>
+                )}
+              </div>
+              <div style={{ width: '100%', height: 330 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  {analyticsChartType === 'line' ? (
+                    <LineChart data={series}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                      <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
+                      <YAxis yAxisId="left" stroke="var(--text-muted)" fontSize={11} />
+                      <YAxis yAxisId="right" orientation="right" stroke="var(--text-muted)" fontSize={11} unit=" kW" />
+                      <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                      <Legend />
+                      {avgCcmsSeriesKwh > 0 && <ReferenceLine yAxisId="left" y={avgCcmsSeriesKwh} stroke="#94a3b8" strokeDasharray="3 3" label={{ value: 'Avg', fill: '#94a3b8', fontSize: 10 }} />}
+                      {visibleSeries.ccms_kwh && <Line yAxisId="left" type="monotone" dataKey="ccms_kwh" name="CCMS Meter (kWh)" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />}
+                      {visibleSeries.ilm_kwh && <Line yAxisId="left" type="monotone" dataKey="ilm_kwh" name="All ILM Sum (kWh)" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />}
+                      {visibleSeries.diff_kwh && <Line yAxisId="left" type="monotone" dataKey="diff_kwh" name="Difference (kWh)" stroke="#f59e0b" strokeWidth={2} strokeDasharray="4 4" />}
+                      {visibleSeries.load_kw && <Line yAxisId="right" type="monotone" dataKey="load_kw" name="Avg Load (kW)" stroke="#8b5cf6" strokeWidth={2} />}
+                      {visibleSeries.peak_kw && <Line yAxisId="right" type="monotone" dataKey="peak_kw" name="Peak Load (kW)" stroke="#ef4444" strokeWidth={2} strokeDasharray="3 3" />}
+                      <Brush dataKey="label" height={20} stroke="var(--brand)" />
+                    </LineChart>
+                  ) : analyticsChartType === 'area' ? (
+                    <AreaChart data={series}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                      <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
+                      <YAxis stroke="var(--text-muted)" fontSize={11} />
+                      <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                      <Legend />
+                      {visibleSeries.ccms_kwh && <Area type="monotone" dataKey="ccms_kwh" name="CCMS Meter (kWh)" stroke="#2563eb" fill="rgba(37,99,235,0.16)" strokeWidth={2} />}
+                      {visibleSeries.ilm_kwh && <Area type="monotone" dataKey="ilm_kwh" name="All ILM Sum (kWh)" stroke="#10b981" fill="rgba(16,185,129,0.16)" strokeWidth={2} />}
+                      {visibleSeries.diff_kwh && <Area type="monotone" dataKey="diff_kwh" name="Difference (kWh)" stroke="#f59e0b" fill="rgba(245,158,11,0.12)" strokeWidth={2} />}
+                      {visibleSeries.load_kw && <Area type="monotone" dataKey="load_kw" name="Avg Load (kW)" stroke="#8b5cf6" fill="rgba(139,92,246,0.12)" strokeWidth={2} />}
+                      {visibleSeries.peak_kw && <Area type="monotone" dataKey="peak_kw" name="Peak Load (kW)" stroke="#ef4444" fill="rgba(239,68,68,0.10)" strokeWidth={2} />}
+                      <Brush dataKey="label" height={20} stroke="var(--brand)" />
+                    </AreaChart>
+                  ) : analyticsChartType === 'composed' ? (
+                    <ComposedChart data={series}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                      <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
+                      <YAxis yAxisId="left" stroke="var(--text-muted)" fontSize={11} />
+                      <YAxis yAxisId="right" orientation="right" stroke="var(--text-muted)" fontSize={11} unit=" kW" />
+                      <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                      <Legend />
+                      {visibleSeries.ccms_kwh && <Bar yAxisId="left" dataKey="ccms_kwh" name="CCMS Meter (kWh)" fill="#2563eb" radius={[4, 4, 0, 0]} />}
+                      {visibleSeries.ilm_kwh && <Bar yAxisId="left" dataKey="ilm_kwh" name="All ILM Sum (kWh)" fill="#10b981" radius={[4, 4, 0, 0]} />}
+                      {visibleSeries.diff_kwh && <Bar yAxisId="left" dataKey="diff_kwh" name="Difference (kWh)" fill="#f59e0b" radius={[4, 4, 0, 0]} />}
+                      {visibleSeries.load_kw && <Line yAxisId="right" type="monotone" dataKey="load_kw" name="Avg Load (kW)" stroke="#8b5cf6" strokeWidth={2} />}
+                      {visibleSeries.peak_kw && <Line yAxisId="right" type="monotone" dataKey="peak_kw" name="Peak Load (kW)" stroke="#ef4444" strokeWidth={2} strokeDasharray="3 3" />}
+                      <Brush dataKey="label" height={20} stroke="var(--brand)" />
+                    </ComposedChart>
+                  ) : analyticsChartType === 'pie' ? (
+                    <PieChart>
+                      <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                      <Legend />
+                      <Pie
+                        data={phaseBreakdown.length > 0 ? phaseBreakdown : [
+                          { phase: 'Phase R', energy_kwh: 1 },
+                          { phase: 'Phase Y', energy_kwh: 1 },
+                          { phase: 'Phase B', energy_kwh: 1 },
+                        ]}
+                        dataKey="energy_kwh"
+                        nameKey="phase"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={55}
+                        outerRadius={110}
+                        label
+                      >
+                        {phaseBreakdown.map((_, idx) => (
+                          <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                        ))}
+                      </Pie>
+                    </PieChart>
+                  ) : (
+                    <BarChart data={series}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                      <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
+                      <YAxis stroke="var(--text-muted)" fontSize={11} />
+                      <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                      <Legend />
+                      {visibleSeries.ccms_kwh && <Bar dataKey="ccms_kwh" name="CCMS Meter (kWh)" fill="#2563eb" radius={[4, 4, 0, 0]} />}
+                      {visibleSeries.ilm_kwh && <Bar dataKey="ilm_kwh" name="All ILM Sum (kWh)" fill="#10b981" radius={[4, 4, 0, 0]} />}
+                      {visibleSeries.diff_kwh && <Bar dataKey="diff_kwh" name="Difference (kWh)" fill="#f59e0b" radius={[4, 4, 0, 0]} />}
+                      <Brush dataKey="label" height={20} stroke="var(--brand)" />
+                    </BarChart>
+                  )}
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* 3-Phase Load & Energy Distribution */}
+            <div style={{ ...cleanCard, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                3-Phase Load &amp; Energy Distribution
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
+                {phaseBreakdown.map((pb, idx) => {
+                  const pctShare = Math.round(((pb.energy_kwh || 0) / totalPhaseKwh) * 100);
+                  return (
+                    <div key={pb.phase} style={{ padding: 12, borderRadius: 8, background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 700, color: PIE_COLORS[idx] }}>
+                        <span>{pb.phase} ({pb.device_count} Lights)</span>
+                        <span>{pb.energy_kwh} kWh ({pctShare}%)</span>
+                      </div>
+                      <div style={{ width: '100%', height: 6, borderRadius: 4, background: 'var(--border)', marginTop: 8, overflow: 'hidden' }}>
+                        <div style={{ width: `${pctShare}%`, height: '100%', background: PIE_COLORS[idx], borderRadius: 4 }} />
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6 }}>
+                        Active Load: <strong>{pb.load_kw} kW</strong>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Per-ILM Comparison Table */}
+            <div style={{ ...cleanCard, padding: 0, overflow: 'hidden' }}>
+              <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Per-ILM Device Energy (kWh) &amp; Load ({ilmList.length} Lights)
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-muted)', textAlign: 'left' }}>
+                      <th style={{ padding: '10px 14px' }}>ILM UID</th>
+                      <th style={{ padding: '10px 14px' }}>Light Name</th>
+                      <th style={{ padding: '10px 14px' }}>Phase</th>
+                      <th style={{ padding: '10px 14px' }}>Rated (W)</th>
+                      <th style={{ padding: '10px 14px' }}>Live Load (W)</th>
+                      <th style={{ padding: '10px 14px' }}>Energy (kWh)</th>
+                      <th style={{ padding: '10px 14px' }}>% of CCMS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ilmList.length === 0 ? (
+                      <tr>
+                        <td colSpan="7" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No ILM lights assigned to this CCMS yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      ilmList.map((d) => (
+                        <tr key={d.id} onClick={() => navigate(`/devices/${d.id}`)} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer' }}>
+                          <td style={{ padding: '10px 14px', fontWeight: 700, color: 'var(--brand)' }}>{d.uid}</td>
+                          <td style={{ padding: '10px 14px', fontWeight: 600 }}>{d.name}</td>
+                          <td style={{ padding: '10px 14px', fontWeight: 700, color: d.phase === 'R' ? '#ef4444' : d.phase === 'Y' ? '#f59e0b' : '#3b82f6' }}>Phase {d.phase}</td>
+                          <td style={{ padding: '10px 14px' }}>{d.rated_power_w} W</td>
+                          <td style={{ padding: '10px 14px' }}>{d.live_power_w} W</td>
+                          <td style={{ padding: '10px 14px', fontWeight: 700 }}>{d.energy_kwh} kWh</td>
+                          <td style={{ padding: '10px 14px' }}>{d.share_pct}%</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 7: FAULTS & ALARMS */}
       {tab === 'faults' && (
@@ -1428,16 +1757,6 @@ export default function CCMSDetail() {
                   onChange={(e) => setForm({ ...form, panel_capacity_kva: e.target.value })}
                 />
               </div>
-              <div>
-                <label className="form-label">Energy Tariff Rate (₹ / kWh)</label>
-                <input
-                  type="number"
-                  step="any"
-                  className="form-control"
-                  value={form.energy_rate_kwh || ''}
-                  onChange={(e) => setForm({ ...form, energy_rate_kwh: e.target.value })}
-                />
-              </div>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
@@ -1496,27 +1815,15 @@ export default function CCMSDetail() {
                 />
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div>
-                <label className="form-label">Panel Capacity (kVA)</label>
-                <input
-                  type="number"
-                  step="any"
-                  className="form-control"
-                  value={form.panel_capacity_kva || ''}
-                  onChange={(e) => setForm({ ...form, panel_capacity_kva: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="form-label">Tariff Rate (₹/kWh)</label>
-                <input
-                  type="number"
-                  step="any"
-                  className="form-control"
-                  value={form.energy_rate_kwh || ''}
-                  onChange={(e) => setForm({ ...form, energy_rate_kwh: e.target.value })}
-                />
-              </div>
+            <div>
+              <label className="form-label">Panel Capacity (kVA)</label>
+              <input
+                type="number"
+                step="any"
+                className="form-control"
+                value={form.panel_capacity_kva || ''}
+                onChange={(e) => setForm({ ...form, panel_capacity_kva: e.target.value })}
+              />
             </div>
             <div>
               <label className="form-label">Meter Serial Number</label>
