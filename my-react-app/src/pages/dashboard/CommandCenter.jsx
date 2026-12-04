@@ -1,9 +1,14 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Cpu, Zap, PowerOff, Wifi, WifiOff, AlertTriangle,
-  Wrench, Battery, Clock, RefreshCw, TrendingUp, Shield,
+  Wrench, Battery, Clock, RefreshCw, Server, MapPin,
+  ArrowRight, Activity, CheckCircle2, Gauge,
 } from 'lucide-react';
 import { getKPIs, getZoneSummary } from '../../api/dashboard.api.js';
+import { getCCMSList } from '../../api/ccms.api.js';
+import { getAlerts } from '../../api/alert.api.js';
+import { getEnergySummary } from '../../api/energy.api.js';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
@@ -31,16 +36,35 @@ function buildHourlyData(baseVal = 0, totalKwh = 0) {
 }
 
 export default function CommandCenter() {
+  const navigate = useNavigate();
   const [kpis, setKpis] = useState(null);
   const [zones, setZones] = useState([]);
+  const [ccmsList, setCcmsList] = useState([]);
+  const [recentAlerts, setRecentAlerts] = useState([]);
+  const [energySummary, setEnergySummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [lastRefresh, setLastRefresh] = useState(new Date());
 
   const fetchData = async () => {
     try {
-      const [kRes, zRes] = await Promise.all([getKPIs(), getZoneSummary()]);
-      setKpis(kRes.data);
-      setZones(Array.isArray(zRes.data) ? zRes.data : []);
+      const [kRes, zRes, cRes, aRes, eRes] = await Promise.allSettled([
+        getKPIs(),
+        getZoneSummary(),
+        getCCMSList(),
+        getAlerts({ status: 'open', limit: 6 }),
+        getEnergySummary(),
+      ]);
+      if (kRes.status === 'fulfilled') setKpis(kRes.value.data);
+      if (zRes.status === 'fulfilled') setZones(Array.isArray(zRes.value.data) ? zRes.value.data : []);
+      if (cRes.status === 'fulfilled') {
+        const list = cRes.value.data?.data || cRes.value.data || [];
+        setCcmsList(Array.isArray(list) ? list : []);
+      }
+      if (aRes.status === 'fulfilled') {
+        const alerts = aRes.value.data?.data || aRes.value.data || [];
+        setRecentAlerts(Array.isArray(alerts) ? alerts.slice(0, 6) : []);
+      }
+      if (eRes.status === 'fulfilled') setEnergySummary(eRes.value.data || null);
       setLastRefresh(new Date());
     } catch (err) {
       console.error('Dashboard fetch failed:', err);
@@ -199,6 +223,45 @@ export default function CommandCenter() {
       tagBg: kpis.openMaintenance > 0 ? 'rgba(245, 158, 11, 0.12)' : 'rgba(34, 197, 94, 0.1)',
       tagColor: kpis.openMaintenance > 0 ? '#f59e0b' : '#22c55e',
     },
+    {
+      icon: Server,
+      label: 'CCMS Stations',
+      value: ccmsList.length.toLocaleString(),
+      unit: '',
+      sub: `${ccmsList.filter((c) => c.connectivity_status === 'online').length} online`,
+      iconBg: 'rgba(99, 102, 241, 0.12)',
+      iconColor: '#6366f1',
+      accent: '#6366f1',
+      tag: 'Panels',
+      tagBg: 'rgba(99, 102, 241, 0.1)',
+      tagColor: '#6366f1',
+    },
+    {
+      icon: Activity,
+      label: 'Fleet Availability',
+      value: availabilityPct,
+      unit: '%',
+      sub: `${connectedDevices} of ${totalDevices} reachable`,
+      iconBg: 'rgba(16, 185, 129, 0.12)',
+      iconColor: '#10b981',
+      accent: '#10b981',
+      tag: 'Uptime',
+      tagBg: 'rgba(16, 185, 129, 0.1)',
+      tagColor: '#10b981',
+    },
+    {
+      icon: Gauge,
+      label: 'Active Load',
+      value: Number(energySummary?.currentActiveDemandKw || 0).toFixed(2),
+      unit: 'kW',
+      sub: `Peak: ${Number(energySummary?.peakDemandKw || 0).toFixed(2)} kW`,
+      iconBg: 'rgba(249, 115, 22, 0.12)',
+      iconColor: '#f97316',
+      accent: '#f97316',
+      tag: 'Live',
+      tagBg: 'rgba(249, 115, 22, 0.1)',
+      tagColor: '#f97316',
+    },
   ] : [];
 
   return (
@@ -315,6 +378,44 @@ export default function CommandCenter() {
             ))}
           </div>
 
+          {/* Quick Navigation Strip */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 20 }}>
+            {[
+              { label: 'CCMS Feeder Panels', to: '/ccms', icon: Server, color: '#6366f1' },
+              { label: 'Street Lights', to: '/devices', icon: Cpu, color: '#2563eb' },
+              { label: 'Active Alerts', to: '/alerts', icon: AlertTriangle, color: '#ef4444' },
+              { label: 'Energy Analytics', to: '/energy', icon: Zap, color: '#f59e0b' },
+              { label: 'GIS Live Map', to: '/gis', icon: MapPin, color: '#10b981' },
+            ].map((q) => {
+              const Icon = q.icon;
+              return (
+                <button
+                  key={q.to}
+                  type="button"
+                  onClick={() => navigate(q.to)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 14px',
+                    borderRadius: 10,
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-primary)',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                  }}
+                >
+                  <Icon size={14} color={q.color} />
+                  <span>{q.label}</span>
+                  <ArrowRight size={13} color="var(--text-muted)" />
+                </button>
+              );
+            })}
+          </div>
+
           {/* ── Analytics Charts Row ── */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 280px', gap: 16, marginBottom: 20 }}>
             {/* Chart 1: Device Connectivity 24h */}
@@ -428,6 +529,149 @@ export default function CommandCenter() {
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ── Live Operations Row: CCMS Stations + Recent Active Alerts ── */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16, marginBottom: 20 }}>
+            {/* CCMS Feeder Stations */}
+            <div className="card">
+              <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div className="card-title">CCMS Feeder Panels</div>
+                  <div className="card-subtitle">Live phase status &amp; operating mode</div>
+                </div>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate('/ccms')}>
+                  View All <ArrowRight size={12} />
+                </button>
+              </div>
+              <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {ccmsList.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)', fontSize: 13 }}>
+                    No CCMS stations registered
+                  </div>
+                ) : (
+                  ccmsList.slice(0, 5).map((c) => {
+                    const isOnline = c.connectivity_status === 'online';
+                    return (
+                      <div
+                        key={c.id}
+                        onClick={() => navigate(`/ccms/${c.id}`)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          border: '1px solid var(--border)',
+                          background: 'var(--bg-secondary)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{ width: 8, height: 8, borderRadius: '50%', background: isOnline ? '#10b981' : '#64748b', flexShrink: 0 }} />
+                            <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>{c.name}</span>
+                            <span style={{
+                              fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999,
+                              background: 'rgba(99,102,241,0.12)', color: '#6366f1', textTransform: 'uppercase',
+                            }}>
+                              {c.schedule_mode || 'astronomical'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                            {c.uid} · {c.device_count ?? 0} devices · {c.panel_capacity_kva || 45} kVA
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                          {[
+                            { k: 'R', on: c.phase_r_state !== false, color: '#ef4444' },
+                            { k: 'Y', on: c.phase_y_state !== false, color: '#f59e0b' },
+                            { k: 'B', on: c.phase_b_state !== false, color: '#3b82f6' },
+                          ].map((ph) => (
+                            <span
+                              key={ph.k}
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                padding: '2px 6px',
+                                borderRadius: 6,
+                                border: `1px solid ${ph.on ? ph.color : 'var(--border)'}`,
+                                color: ph.on ? ph.color : 'var(--text-muted)',
+                                background: ph.on ? `${ph.color}14` : 'transparent',
+                              }}
+                            >
+                              {ph.k}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Recent Active Alerts */}
+            <div className="card">
+              <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div className="card-title">Recent Active Alerts</div>
+                  <div className="card-subtitle">Latest open faults &amp; system warnings</div>
+                </div>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate('/alerts')}>
+                  View All <ArrowRight size={12} />
+                </button>
+              </div>
+              <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {recentAlerts.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: 28, color: '#10b981', fontSize: 13, fontWeight: 600, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                    <CheckCircle2 size={22} />
+                    <span>No active alerts — all systems operating normally</span>
+                  </div>
+                ) : (
+                  recentAlerts.map((a) => {
+                    const sev = (a.severity || 'warning').toLowerCase();
+                    const sevColor = sev === 'critical' ? '#ef4444' : sev === 'major' ? '#f97316' : '#f59e0b';
+                    return (
+                      <div
+                        key={a.id}
+                        onClick={() => navigate('/alerts')}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          border: '1px solid var(--border)',
+                          background: 'var(--bg-secondary)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{
+                              fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999,
+                              background: `${sevColor}18`, color: sevColor, textTransform: 'uppercase',
+                            }}>
+                              {sev}
+                            </span>
+                            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {a.title || a.alert_type || a.message || 'Device Alert'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                            {a.device_uid || a.Device?.uid || `Device #${a.device_id || '—'}`} · {timeAgo(a.created_at || a.triggered_at)}
+                          </div>
+                        </div>
+                        <ArrowRight size={14} color="var(--text-muted)" />
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           </div>
