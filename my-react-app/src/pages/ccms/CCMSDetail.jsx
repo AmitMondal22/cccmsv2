@@ -98,6 +98,69 @@ function calcSunTimesIST(latInput, lonInput, onOffsetMin = 0, offOffsetMin = 0) 
   return { sunrise: fmt(sunriseMin), sunset: fmt(sunsetMin) };
 }
 
+/** Top 7 centered electrical KPI cards shared by Control & Schedule and Dashboard. */
+function ElectricalKpiStrip({ el = {}, ccms = {} }) {
+  const avgVoltage = el.voltage_r != null
+    ? +((Number(el.voltage_r || 0) + Number(el.voltage_y || el.voltage_r || 0) + Number(el.voltage_b || el.voltage_r || 0)) / 3).toFixed(2)
+    : 231.80;
+  const totalCurrent = el.current_r != null
+    ? +(Number(el.current_r || 0) + Number(el.current_y || 0) + Number(el.current_b || 0)).toFixed(2)
+    : 12.40;
+  const activePowerW = el.total_active_power != null
+    ? +(Number(el.total_active_power) * 1000).toFixed(2)
+    : 2680.00;
+  const avgPf = el.power_factor_avg != null ? Number(el.power_factor_avg).toFixed(2) : '0.95';
+  const freqHz = el.frequency_hz != null ? Number(el.frequency_hz).toFixed(2) : '50.00';
+  const cumEnergy = el.energy_kwh != null ? Number(el.energy_kwh).toFixed(2) : '61.16';
+  const burnHours = ccms.burn_hours != null ? Number(ccms.burn_hours).toFixed(2) : '550.00';
+
+  const kpis = [
+    { val: avgVoltage.toFixed(2),   unit: 'V',   label: 'VOLTAGE',           sub: 'Safe (190-255V)',    color: '#0ea5e9' },
+    { val: totalCurrent.toFixed(2), unit: 'A',   label: 'CURRENT',           sub: 'Load Current',       color: '#10b981' },
+    { val: activePowerW.toFixed(2), unit: 'W',   label: 'ACTIVE POWER',      sub: '',                   color: '#f97316' },
+    { val: avgPf,                   unit: '',    label: 'POWER FACTOR',      sub: '',                   color: '#a855f7' },
+    { val: freqHz,                  unit: 'Hz',  label: 'GRID FREQ',         sub: 'Nominal 50Hz',       color: '#0ea5e9' },
+    { val: cumEnergy,               unit: 'kWh', label: 'CUMULATIVE ENERGY', sub: 'Total Consumption',  color: '#f59e0b' },
+    { val: burnHours,               unit: 'h',   label: 'BURN HOURS',        sub: 'Lifetime Operation', color: '#ec4899' },
+  ];
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 12 }}>
+      {kpis.map((k) => (
+        <div
+          key={k.label}
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border)',
+            borderRadius: 12,
+            padding: '16px 12px',
+            textAlign: 'center',
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+          }}
+        >
+          <div style={{ fontSize: 22, fontWeight: 800, color: k.color, lineHeight: 1.15 }}>
+            {k.val}
+            {k.unit && <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginLeft: 3 }}>{k.unit}</span>}
+          </div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '0.4px', marginTop: 2 }}>
+            {k.label}
+          </div>
+          {k.sub && (
+            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+              {k.sub}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function PhaseControlCard({ phase, voltage, current, power, switchOn, onControlClick }) {
   const meta = PHASE_COLORS[phase] || PHASE_COLORS.R;
   const numVoltage = voltage != null ? Number(voltage) : 230.0;
@@ -229,6 +292,9 @@ export default function CCMSDetail() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
+  const [settingsMsg, setSettingsMsg] = useState(null);
+  const [settingsView, setSettingsView] = useState('all');
+  const [liveStreaming, setLiveStreaming] = useState(true);
 
   // Control State
   const [controlMode, setControlMode] = useState('astronomical');
@@ -244,6 +310,8 @@ export default function CCMSDetail() {
   const [cmdOk, setCmdOk] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
   const [savingCtrl, setSavingCtrl] = useState(false);
+  const [modeCooldown, setModeCooldown] = useState(0);
+  const [operateCooldown, setOperateCooldown] = useState(0);
 
   // Filter for assets
   const [phaseFilter, setPhaseFilter] = useState('ALL');
@@ -459,6 +527,31 @@ export default function CCMSDetail() {
     loadActivity();
   }, [id, loadCCMS, loadHierarchy, loadTelemetry, loadEnergy, loadRecon, loadAnalytics, loadActivity]);
 
+  useEffect(() => {
+    if (!liveStreaming) return undefined;
+    const timer = setInterval(() => {
+      loadCCMS(true);
+      loadTelemetry();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [liveStreaming, loadCCMS, loadTelemetry]);
+
+  useEffect(() => {
+    if (modeCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setModeCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [modeCooldown]);
+
+  useEffect(() => {
+    if (operateCooldown <= 0) return undefined;
+    const timer = setInterval(() => {
+      setOperateCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [operateCooldown]);
+
   const sendControl = async (mode, phases = phaseStates, dim = dimLevel) => {
     setExecuting(true);
     try {
@@ -494,6 +587,8 @@ export default function CCMSDetail() {
   };
 
   const handleMasterToggle = (val) => {
+    if (operateCooldown > 0 || executing) return;
+    setOperateCooldown(10);
     const p = { R: val, Y: val, B: val };
     setPhaseStates(p);
     sendControl('manual', p, dimLevel);
@@ -551,6 +646,7 @@ export default function CCMSDetail() {
   const handleSaveSettings = async (e) => {
     if (e) e.preventDefault();
     setSaving(true);
+    setSettingsMsg(null);
     try {
       await updateCCMS(id, {
         ...form,
@@ -562,11 +658,14 @@ export default function CCMSDetail() {
         energy_rate_kwh: parseFloat(form.energy_rate_kwh) || 8.50
       });
       setEditing(false);
+      setSettingsMsg({ type: 'success', text: 'Station settings saved successfully.' });
+      setTimeout(() => setSettingsMsg(null), 4000);
       loadCCMS(true);
       loadHierarchy();
       loadActivity();
     } catch (err) {
       console.error(err);
+      setSettingsMsg({ type: 'error', text: err?.response?.data?.message || 'Failed to save station settings.' });
     }
     setSaving(false);
   };
@@ -621,93 +720,166 @@ export default function CCMSDetail() {
     boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
   };
 
+  const refreshAll = () => {
+    loadCCMS(true);
+    loadHierarchy();
+    loadTelemetry();
+    loadEnergy();
+    loadRecon();
+    loadActivity();
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Top Header Card */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Top Utility Bar (matches DeviceDetail header) */}
       <div style={{
-        ...cardStyle,
-        padding: '20px 24px',
         display: 'flex',
         flexWrap: 'wrap',
         justifyContent: 'space-between',
         alignItems: 'center',
-        gap: 16
+        gap: 12,
+        fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif",
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => navigate('/ccms')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: 'var(--bg-card)' }}
+        >
+          <ArrowLeft size={14} />
+          <span>Back to All Stations</span>
+        </button>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '5px 12px',
+            borderRadius: 999,
+            fontSize: 12,
+            fontWeight: 600,
+            background: liveStreaming ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)',
+            border: `1px solid ${liveStreaming ? 'rgba(16,185,129,0.35)' : 'var(--border)'}`,
+            color: liveStreaming ? '#059669' : 'var(--text-muted)',
+          }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: liveStreaming ? '#10b981' : '#94a3b8' }} />
+            {liveStreaming ? 'Live Streaming (5s)' : 'Stream Paused'}
+          </span>
           <button
-            className="btn btn-secondary"
-            onClick={() => navigate('/ccms')}
-            style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 6 }}
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setLiveStreaming((v) => !v)}
+            style={{ padding: '6px 12px', background: 'var(--bg-card)' }}
           >
-            <ArrowLeft size={16} />
-            <span style={{ fontSize: 13, fontWeight: 600 }}>All Stations</span>
+            {liveStreaming ? 'Pause' : 'Resume'}
           </button>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
-                {ccms.name}
-              </h1>
-              <span style={{
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '3px 9px',
-                borderRadius: 20,
-                background: isOnline ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)',
-                color: isOnline ? '#10b981' : '#64748b',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5
-              }}>
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: isOnline ? '#10b981' : '#64748b' }} />
-                {isOnline ? 'Online' : 'Offline'}
-              </span>
-              <span style={{
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '3px 9px',
-                borderRadius: 20,
-                background: 'rgba(99,102,241,0.12)',
-                color: '#6366f1',
-                textTransform: 'uppercase'
-              }}>
-                {controlMode || ccms.schedule_mode || 'Astronomical'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 6, fontSize: 12, color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
-              <span>Meter: <strong style={{ color: 'var(--text-primary)' }}>{ccms.meter_serial || 'MTR-88219'}</strong></span>
-              <span>•</span>
-              <span>Capacity: <strong style={{ color: 'var(--text-primary)' }}>{ccms.panel_capacity_kva || '45'} kVA</strong></span>
-              <span>•</span>
-              <span>Connected: <strong style={{ color: 'var(--text-primary)' }}>{hierarchy?.metrics?.total_devices || pDev.total_count || allDevices.length || 36} Fixtures</strong></span>
-              <span>•</span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <MapPin size={12}/> {ccms.latitude?.toFixed?.(4) || '19.0760'}° N, {ccms.longitude?.toFixed?.(4) || '72.8777'}° E
-              </span>
-            </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={refreshAll}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 12px', background: 'var(--bg-card)' }}
+          >
+            <RefreshCw size={13} /> Refresh All
+          </button>
+        </div>
+      </div>
+
+      {/* Main Station Header Card */}
+      <div style={{
+        background: 'var(--bg-card)',
+        border: '1px solid var(--border)',
+        borderRadius: 12,
+        padding: '18px 22px',
+        display: 'flex',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 14,
+        boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+        fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif",
+      }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0, color: 'var(--text-primary)', letterSpacing: '-0.2px' }}>
+              {ccms.name}
+            </h1>
+            <span style={{
+              fontSize: 11,
+              fontWeight: 700,
+              padding: '3px 9px',
+              borderRadius: 999,
+              background: isOnline ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)',
+              color: isOnline ? '#059669' : '#dc2626',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              textTransform: 'uppercase',
+            }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: isOnline ? '#10b981' : '#ef4444' }} />
+              {isOnline ? 'Online' : 'Offline'}
+            </span>
+            <span style={{
+              fontSize: 11,
+              fontWeight: 700,
+              padding: '3px 9px',
+              borderRadius: 999,
+              background: 'rgba(16,185,129,0.12)',
+              color: '#059669',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              textTransform: 'uppercase',
+            }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
+              {controlMode || ccms.schedule_mode || 'Astronomical'}
+            </span>
+            <span style={{
+              fontSize: 11,
+              fontWeight: 700,
+              padding: '3px 9px',
+              borderRadius: 999,
+              background: activePhaseCount > 0 ? 'rgba(37,99,235,0.1)' : 'rgba(100,116,139,0.12)',
+              color: activePhaseCount > 0 ? '#2563eb' : '#64748b',
+              textTransform: 'uppercase',
+            }}>
+              {activePhaseCount}/3 Phases ON
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12.5, color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
+            <strong style={{ color: 'var(--text-primary)' }}>{ccms.uid || `CCMS-${id}`}</strong>
+            <span>·</span>
+            <span>Meter: {ccms.meter_serial || 'MTR-88219'}</span>
+            <span>·</span>
+            <span>Capacity: {ccms.panel_capacity_kva || '45'} kVA</span>
+            <span>·</span>
+            <span>{hierarchy?.metrics?.total_devices || pDev.total_count || allDevices.length || 36} Fixtures</span>
+            <span>·</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+              <MapPin size={12} /> {ccms.latitude?.toFixed?.(4) || '19.0760'}° N, {ccms.longitude?.toFixed?.(4) || '72.8777'}° E
+            </span>
+          </div>
+          <div style={{ marginTop: 4, fontSize: 11.5, color: 'var(--text-muted)' }}>
+            Last seen: {ccms.last_seen ? new Date(ccms.last_seen).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Live'}
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
-            className="btn btn-primary"
+            type="button"
+            className="btn btn-primary btn-sm"
             onClick={() => openAddIlmModal('R')}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#10b981', borderColor: '#10b981' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#10b981', borderColor: '#10b981', padding: '7px 14px' }}
           >
             <Plus size={14} /> Add ILM Light
           </button>
           <button
-            className="btn btn-secondary"
-            onClick={() => { loadCCMS(); loadHierarchy(); loadTelemetry(); loadEnergy(); loadRecon(); loadActivity(); }}
-            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={refreshAll}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 14px' }}
           >
             <RefreshCw size={14} /> Refresh
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => setEditing(true)}
-            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-          >
-            <Settings size={14} /> Station Settings
           </button>
         </div>
       </div>
@@ -715,11 +887,11 @@ export default function CCMSDetail() {
       {/* Tabs Bar */}
       <div style={{
         display: 'flex',
-        gap: 6,
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 4,
         borderBottom: '1px solid var(--border)',
-        paddingBottom: 2,
-        overflowX: 'auto',
-        scrollbarWidth: 'thin'
+        fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif",
       }}>
         {TABS.map(t => {
           const Icon = t.icon;
@@ -727,35 +899,36 @@ export default function CCMSDetail() {
           return (
             <button
               key={t.id}
+              type="button"
               onClick={() => setTab(t.id)}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 8,
-                padding: '10px 16px',
-                borderRadius: '8px 8px 0 0',
+                gap: 7,
+                padding: '10px 18px',
                 border: 'none',
-                borderBottom: active ? '3px solid var(--brand)' : '3px solid transparent',
-                background: active ? 'var(--bg-secondary)' : 'transparent',
-                color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                fontWeight: active ? 700 : 500,
-                fontSize: 13,
+                borderBottom: active ? '2px solid var(--brand)' : '2px solid transparent',
+                marginBottom: -1,
+                background: 'transparent',
+                color: active ? 'var(--brand)' : 'var(--text-secondary)',
+                fontWeight: active ? 600 : 500,
+                fontSize: 13.5,
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
-                transition: 'all 0.15s'
+                transition: 'color 0.15s ease, border-color 0.15s ease',
               }}
             >
-              <Icon size={15} style={{ color: active ? 'var(--brand)' : 'inherit' }} />
-              {t.label}
-              {t.id === 'hierarchy' && hierarchy?.metrics?.total_devices && (
+              <Icon size={14} style={{ color: active ? 'var(--brand)' : 'var(--text-muted)' }} />
+              <span>{t.label}</span>
+              {t.id === 'hierarchy' && hierarchy?.metrics?.total_devices > 0 && (
                 <span style={{
-                  background: 'var(--brand)',
-                  color: '#fff',
-                  borderRadius: 10,
-                  fontSize: 10,
+                  background: 'rgba(37,99,235,0.1)',
+                  color: 'var(--brand)',
+                  borderRadius: 999,
+                  fontSize: 11,
                   fontWeight: 700,
-                  padding: '1px 6px',
-                  marginLeft: 2
+                  padding: '1px 7px',
+                  lineHeight: 1.4,
                 }}>
                   {hierarchy.metrics.total_devices}
                 </span>
@@ -763,12 +936,12 @@ export default function CCMSDetail() {
               {t.id === 'faults' && faults.length > 0 && (
                 <span style={{
                   background: '#ef4444',
-                  color: '#fff',
-                  borderRadius: 10,
-                  fontSize: 10,
+                  color: '#ffffff',
+                  borderRadius: 999,
+                  fontSize: 11,
                   fontWeight: 700,
-                  padding: '1px 6px',
-                  marginLeft: 4
+                  padding: '1px 7px',
+                  lineHeight: 1.4,
                 }}>
                   {faults.length}
                 </span>
@@ -799,67 +972,7 @@ export default function CCMSDetail() {
           )}
 
           {/* Top 7 Centered Electrical KPI Cards */}
-          {(() => {
-            const avgVoltage = el.voltage_r != null
-              ? +((Number(el.voltage_r || 0) + Number(el.voltage_y || el.voltage_r || 0) + Number(el.voltage_b || el.voltage_r || 0)) / 3).toFixed(2)
-              : 231.80;
-            const totalCurrent = el.current_r != null
-              ? +(Number(el.current_r || 0) + Number(el.current_y || 0) + Number(el.current_b || 0)).toFixed(2)
-              : 12.40;
-            const activePowerW = el.total_active_power != null
-              ? +(Number(el.total_active_power) * 1000).toFixed(2)
-              : 2680.00;
-            const avgPf = el.power_factor_avg != null ? Number(el.power_factor_avg).toFixed(2) : '0.95';
-            const freqHz = el.frequency_hz != null ? Number(el.frequency_hz).toFixed(2) : '50.00';
-            const cumEnergy = el.energy_kwh != null ? Number(el.energy_kwh).toFixed(2) : '61.16';
-            const burnHours = ccms.burn_hours != null ? Number(ccms.burn_hours).toFixed(2) : '550.00';
-
-            const kpis = [
-              { val: avgVoltage.toFixed(2), unit: 'V',   label: 'VOLTAGE',           sub: 'Safe (190-255V)',    color: '#0ea5e9' },
-              { val: totalCurrent.toFixed(2), unit: 'A', label: 'CURRENT',           sub: 'Load Current',       color: '#10b981' },
-              { val: activePowerW.toFixed(2), unit: 'W', label: 'ACTIVE POWER',      sub: '',                   color: '#f97316' },
-              { val: avgPf,                  unit: '',   label: 'POWER FACTOR',      sub: '',                   color: '#a855f7' },
-              { val: freqHz,                 unit: 'Hz', label: 'GRID FREQ',         sub: 'Nominal 50Hz',       color: '#0ea5e9' },
-              { val: cumEnergy,              unit: 'kWh',label: 'CUMULATIVE ENERGY', sub: 'Total Consumption',  color: '#f59e0b' },
-              { val: burnHours,              unit: 'h',  label: 'BURN HOURS',        sub: 'Lifetime Operation', color: '#ec4899' },
-            ];
-
-            return (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
-                {kpis.map((k) => (
-                  <div
-                    key={k.label}
-                    style={{
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 12,
-                      padding: '16px 12px',
-                      textAlign: 'center',
-                      boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 4,
-                    }}
-                  >
-                    <div style={{ fontSize: 22, fontWeight: 800, color: k.color, lineHeight: 1.15 }}>
-                      {k.val}
-                      {k.unit && <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginLeft: 3 }}>{k.unit}</span>}
-                    </div>
-                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '0.4px', marginTop: 2 }}>
-                      {k.label}
-                    </div>
-                    {k.sub && (
-                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                        {k.sub}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
+          <ElectricalKpiStrip el={el} ccms={ccms} />
 
           {/* 3-Phase Cards Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
@@ -899,8 +1012,15 @@ export default function CCMSDetail() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, alignItems: 'start' }}>
             {/* Left: Operating Mode Card */}
             <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                <Settings size={18} color="#2563eb" /> Operating Mode
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  <Settings size={18} color="#2563eb" /> Operating Mode
+                </div>
+                {modeCooldown > 0 && (
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '2px 8px', borderRadius: 999 }}>
+                    Wait {modeCooldown}s
+                  </span>
+                )}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -911,11 +1031,15 @@ export default function CCMSDetail() {
                 ].map((m) => {
                   const Icon = m.icon;
                   const active = controlMode === m.key;
+                  const disabled = modeCooldown > 0;
                   return (
                     <button
                       key={m.key}
                       type="button"
+                      disabled={disabled}
                       onClick={() => {
+                        if (disabled) return;
+                        setModeCooldown(10);
                         setControlMode(m.key);
                         handleSaveSchedule({ mode: m.key, schedule_mode: m.key });
                       }}
@@ -926,7 +1050,8 @@ export default function CCMSDetail() {
                         padding: '12px 14px',
                         borderRadius: 10,
                         textAlign: 'left',
-                        cursor: 'pointer',
+                        cursor: disabled ? 'not-allowed' : 'pointer',
+                        opacity: disabled ? 0.6 : 1,
                         border: active ? '1.5px solid #2563eb' : '1px solid var(--border)',
                         background: active ? 'rgba(37,99,235,0.08)' : 'var(--bg-secondary)',
                       }}
@@ -973,7 +1098,7 @@ export default function CCMSDetail() {
                   </div>
                   <button
                     type="button"
-                    disabled={executing}
+                    disabled={executing || operateCooldown > 0}
                     onClick={() => handleMasterToggle(!(activePhaseCount > 0))}
                     style={{
                       width: '100%',
@@ -984,12 +1109,12 @@ export default function CCMSDetail() {
                       color: '#ffffff',
                       fontSize: 14,
                       fontWeight: 700,
-                      cursor: executing ? 'not-allowed' : 'pointer',
+                      cursor: (executing || operateCooldown > 0) ? 'not-allowed' : 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: 8,
-                      opacity: executing ? 0.7 : 1,
+                      opacity: (executing || operateCooldown > 0) ? 0.65 : 1,
                       boxShadow: activePhaseCount > 0
                         ? '0 4px 12px rgba(239,68,68,0.28)'
                         : '0 4px 12px rgba(22,163,74,0.28)',
@@ -998,9 +1123,11 @@ export default function CCMSDetail() {
                     <Power size={16} />
                     {executing
                       ? 'Switching...'
-                      : activePhaseCount > 0
-                        ? 'Turn OFF Lights'
-                        : 'Turn ON Lights'}
+                      : operateCooldown > 0
+                        ? `${activePhaseCount > 0 ? 'Turn OFF Lights' : 'Turn ON Lights'} (${operateCooldown}s)`
+                        : activePhaseCount > 0
+                          ? 'Turn OFF Lights'
+                          : 'Turn ON Lights'}
                   </button>
                 </div>
               )}
@@ -1137,48 +1264,8 @@ export default function CCMSDetail() {
       {/* TAB 3: DASHBOARD / OVERVIEW */}
       {tab === 'overview' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {/* Quick Metrics */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Active Load</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 6 }}>
-                {el.total_active_power != null ? Number(el.total_active_power).toFixed(2) : '8.65'} <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>kW</span>
-              </div>
-              <div style={{ fontSize: 12, color: '#10b981', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-                <CheckCircle size={12}/> Balanced Across Phases
-              </div>
-            </div>
-
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Avg Power Factor</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 6 }}>
-                {el.power_factor_avg != null ? Number(el.power_factor_avg).toFixed(2) : '0.96'}
-              </div>
-              <div style={{ fontSize: 12, color: '#10b981', marginTop: 4 }}>
-                Optimal ({'>'} 0.90 Target)
-              </div>
-            </div>
-
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Cumulative Energy (Month)</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', marginTop: 6 }}>
-                {billing.monthly_kwh ? Number(billing.monthly_kwh).toFixed(1) : '1,840.5'} <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>kWh</span>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                Estimated Cost: ₹{billing.monthly_bill ? Number(billing.monthly_bill).toFixed(2) : '15,644.25'}
-              </div>
-            </div>
-
-            <div style={{ ...cardStyle }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Carbon Offset</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#10b981', marginTop: 6 }}>
-                1.42 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Tonnes CO₂</span>
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                Smart dimming saved ~28%
-              </div>
-            </div>
-          </div>
+          {/* Top 7 Centered Electrical KPI Cards */}
+          <ElectricalKpiStrip el={el} ccms={ccms} />
 
           {/* Telemetry Charts: Voltage (V), Current (A), Power (W) */}
           {(() => {
@@ -1694,82 +1781,277 @@ export default function CCMSDetail() {
 
       {/* TAB 9: STATION SETTINGS */}
       {tab === 'settings' && (
-        <div style={{ ...cardStyle, maxWidth: 800 }}>
-          <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 16, color: 'var(--text-primary)' }}>
-            CCMS Station Hardware & Configuration Settings
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 2fr) minmax(260px, 1fr)',
+          gap: 18,
+          alignItems: 'start',
+          fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif",
+        }}>
+          {/* Main Configuration Form Card */}
+          <div style={{
+            ...cardStyle,
+            borderRadius: 12,
+            padding: '22px 24px',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18, paddingBottom: 14, borderBottom: '1px solid var(--border)', flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 9,
+                  background: 'rgba(14,165,233,0.1)',
+                  color: '#0ea5e9',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                  <Settings size={17} />
+                </div>
+                <div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
+                    CCMS Station Hardware & Configuration
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    Update panel identification, rated capacity, and GPS coordinates
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <label htmlFor="ccms-settings-view" style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                  Show Data:
+                </label>
+                <select
+                  id="ccms-settings-view"
+                  className="form-select"
+                  value={settingsView}
+                  onChange={(e) => setSettingsView(e.target.value)}
+                  style={{ width: 'auto', minWidth: 190, padding: '6px 10px', fontSize: 12.5, fontWeight: 600 }}
+                >
+                  <option value="all">All Settings</option>
+                  <option value="general">General &amp; Electrical</option>
+                  <option value="gps">GPS &amp; Location</option>
+                  <option value="schedule">Schedule &amp; Phase State</option>
+                  <option value="hardware">Hardware Data Table</option>
+                </select>
+              </div>
+            </div>
+
+            {settingsMsg && (
+              <div style={{
+                marginBottom: 16,
+                padding: '10px 14px',
+                borderRadius: 8,
+                fontSize: 13,
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                background: settingsMsg.type === 'success' ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
+                border: `1px solid ${settingsMsg.type === 'success' ? '#10b981' : '#ef4444'}`,
+                color: settingsMsg.type === 'success' ? '#10b981' : '#ef4444',
+              }}>
+                {settingsMsg.type === 'success' ? <Check size={15} /> : <AlertTriangle size={15} />}
+                {settingsMsg.text}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {/* General & Electrical */}
+              {(settingsView === 'all' || settingsView === 'general') && (
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 12 }}>
+                    General & Electrical
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <label className="form-label">Station Name</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={form.name || ''}
+                        onChange={(e) => setForm({ ...form, name: e.target.value })}
+                        placeholder="e.g. CCMS Sector 14"
+                        required
+                      />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <label className="form-label">Meter Serial Number</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={form.meter_serial || ''}
+                        onChange={(e) => setForm({ ...form, meter_serial: e.target.value })}
+                        placeholder="e.g. MTR-88219"
+                      />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <label className="form-label">Panel Capacity (kVA)</label>
+                      <input
+                        type="number"
+                        step="any"
+                        className="form-input"
+                        value={form.panel_capacity_kva || ''}
+                        onChange={(e) => setForm({ ...form, panel_capacity_kva: e.target.value })}
+                        placeholder="e.g. 45"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* GPS Coordinates */}
+              {(settingsView === 'all' || settingsView === 'gps') && (
+                <div style={{ paddingTop: settingsView === 'all' ? 14 : 0, borderTop: settingsView === 'all' ? '1px solid var(--border)' : 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 6 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      GPS Coordinates & Location
+                    </div>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Used for astronomical sunrise/sunset schedule
+                    </span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <label className="form-label">GPS Latitude</label>
+                      <input
+                        type="number"
+                        step="any"
+                        className="form-input"
+                        value={form.latitude || ''}
+                        onChange={(e) => setForm({ ...form, latitude: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <label className="form-label">GPS Longitude</label>
+                      <input
+                        type="number"
+                        step="any"
+                        className="form-input"
+                        value={form.longitude || ''}
+                        onChange={(e) => setForm({ ...form, longitude: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Schedule & Phase State View */}
+              {settingsView === 'schedule' && (
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 12 }}>
+                    Schedule &amp; Phase Contactor State
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
+                    {[
+                      { label: 'Operating Mode', value: (controlMode || ccms.schedule_mode || 'astronomical').toUpperCase() },
+                      { label: 'Dimming Level', value: `${ccms.dim_level ?? dimLevel ?? 100}%` },
+                      { label: 'Manual ON / OFF', value: `${ccms.manual_on_time || manualOnTime} – ${ccms.manual_off_time || manualOffTime}` },
+                      { label: 'Astro Offsets', value: `ON ${ccms.on_offset_minutes ?? onOffset}m / OFF +${ccms.off_offset_minutes ?? offOffset}m` },
+                      { label: 'Phase R Contactor', value: phaseStates.R ? 'ON' : 'OFF', color: phaseStates.R ? '#10b981' : '#ef4444' },
+                      { label: 'Phase Y Contactor', value: phaseStates.Y ? 'ON' : 'OFF', color: phaseStates.Y ? '#10b981' : '#ef4444' },
+                      { label: 'Phase B Contactor', value: phaseStates.B ? 'ON' : 'OFF', color: phaseStates.B ? '#10b981' : '#ef4444' },
+                    ].map((row) => (
+                      <div key={row.label} style={{ padding: '12px 14px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg-secondary)' }}>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>{row.label}</div>
+                        <div style={{ fontSize: 14, fontWeight: 700, color: row.color || 'var(--text-primary)', marginTop: 4 }}>{row.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Complete Hardware Data Table */}
+              {settingsView === 'hardware' && (
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 12 }}>
+                    Live CCMS Hardware &amp; Configuration Data
+                  </div>
+                  <div style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                      <tbody>
+                        {[
+                          ['Station UID', ccms.uid || '—'],
+                          ['Station Name', ccms.name || '—'],
+                          ['Meter Serial', ccms.meter_serial || '—'],
+                          ['Panel Capacity', ccms.panel_capacity_kva ? `${ccms.panel_capacity_kva} kVA` : '—'],
+                          ['GPS Coordinates', `${ccms.latitude ?? '—'}, ${ccms.longitude ?? '—'}`],
+                          ['Schedule Mode', (ccms.schedule_mode || controlMode || '—').toUpperCase()],
+                          ['Dimming Level', `${ccms.dim_level ?? dimLevel ?? 100}%`],
+                          ['Connectivity', isOnline ? 'Online' : 'Offline'],
+                          ['Last Seen', ccms.last_seen ? new Date(ccms.last_seen).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'],
+                        ].map(([k, v], idx) => (
+                          <tr key={k} style={{ borderTop: idx > 0 ? '1px solid var(--border)' : 'none' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-muted)', fontWeight: 600, width: '42%', background: 'var(--bg-secondary)' }}>{k}</td>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-primary)', fontWeight: 700 }}>{v}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {(settingsView === 'all' || settingsView === 'general' || settingsView === 'gps') && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setForm({
+                        ...form,
+                        name: ccms.name || '',
+                        meter_serial: ccms.meter_serial || '',
+                        panel_capacity_kva: ccms.panel_capacity_kva || '',
+                        latitude: ccms.latitude || '',
+                        longitude: ccms.longitude || '',
+                      });
+                      setSettingsMsg(null);
+                    }}
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={saving}
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '9px 18px' }}
+                  >
+                    <Save size={14} /> {saving ? 'Saving...' : 'Save Station Settings'}
+                  </button>
+                </div>
+              )}
+            </form>
           </div>
-          <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-              <div>
-                <label className="form-label">Station Name</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={form.name || ''}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  required
-                />
-              </div>
-              <div>
-                <label className="form-label">Meter Serial Number</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={form.meter_serial || ''}
-                  onChange={(e) => setForm({ ...form, meter_serial: e.target.value })}
-                />
-              </div>
-            </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-              <div>
-                <label className="form-label">GPS Latitude</label>
-                <input
-                  type="number"
-                  step="any"
-                  className="form-control"
-                  value={form.latitude || ''}
-                  onChange={(e) => setForm({ ...form, latitude: e.target.value })}
-                  required
-                />
-              </div>
-              <div>
-                <label className="form-label">GPS Longitude</label>
-                <input
-                  type="number"
-                  step="any"
-                  className="form-control"
-                  value={form.longitude || ''}
-                  onChange={(e) => setForm({ ...form, longitude: e.target.value })}
-                  required
-                />
-              </div>
+          {/* Right Summary Card */}
+          <div style={{
+            ...cardStyle,
+            borderRadius: 12,
+            padding: '20px 22px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+          }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', paddingBottom: 10, borderBottom: '1px solid var(--border)' }}>
+              Station Summary
             </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-              <div>
-                <label className="form-label">Panel Capacity (kVA)</label>
-                <input
-                  type="number"
-                  step="any"
-                  className="form-control"
-                  value={form.panel_capacity_kva || ''}
-                  onChange={(e) => setForm({ ...form, panel_capacity_kva: e.target.value })}
-                />
+            {[
+              { label: 'Station ID', value: `#${ccms.id || id}` },
+              { label: 'Connectivity', value: isOnline ? 'Online' : 'Offline', color: isOnline ? '#10b981' : '#64748b' },
+              { label: 'Operating Mode', value: (controlMode || ccms.schedule_mode || 'Astronomical').toUpperCase() },
+              { label: 'Connected Fixtures', value: `${hierarchy?.metrics?.total_devices || pDev.total_count || allDevices.length || 0} ILMs` },
+              { label: 'Meter Serial', value: ccms.meter_serial || '—' },
+              { label: 'Panel Capacity', value: ccms.panel_capacity_kva ? `${ccms.panel_capacity_kva} kVA` : '—' },
+            ].map((item) => (
+              <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+                <span style={{ color: 'var(--text-muted)' }}>{item.label}</span>
+                <span style={{ fontWeight: 700, color: item.color || 'var(--text-primary)' }}>{item.value}</span>
               </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={saving}
-                style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 20px' }}
-              >
-                <Save size={14} /> {saving ? 'Saving...' : 'Save Station Settings'}
-              </button>
-            </div>
-          </form>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1777,59 +2059,59 @@ export default function CCMSDetail() {
       {editing && (
         <Modal
           title="Edit CCMS Station Settings"
-          isOpen={editing}
+          open={editing}
           onClose={() => setEditing(false)}
         >
           <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <label className="form-label">Station Name</label>
               <input
                 type="text"
-                className="form-control"
+                className="form-input"
                 value={form.name || ''}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 required
               />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <label className="form-label">GPS Latitude</label>
                 <input
                   type="number"
                   step="any"
-                  className="form-control"
+                  className="form-input"
                   value={form.latitude || ''}
                   onChange={(e) => setForm({ ...form, latitude: e.target.value })}
                   required
                 />
               </div>
-              <div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <label className="form-label">GPS Longitude</label>
                 <input
                   type="number"
                   step="any"
-                  className="form-control"
+                  className="form-input"
                   value={form.longitude || ''}
                   onChange={(e) => setForm({ ...form, longitude: e.target.value })}
                   required
                 />
               </div>
             </div>
-            <div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <label className="form-label">Panel Capacity (kVA)</label>
               <input
                 type="number"
                 step="any"
-                className="form-control"
+                className="form-input"
                 value={form.panel_capacity_kva || ''}
                 onChange={(e) => setForm({ ...form, panel_capacity_kva: e.target.value })}
               />
             </div>
-            <div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <label className="form-label">Meter Serial Number</label>
               <input
                 type="text"
-                className="form-control"
+                className="form-input"
                 value={form.meter_serial || ''}
                 onChange={(e) => setForm({ ...form, meter_serial: e.target.value })}
               />
@@ -1977,41 +2259,41 @@ export default function CCMSDetail() {
               </div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label className="form-label">ILM Device UID *</label>
                   <input
                     type="text"
-                    className="form-control"
+                    className="form-input"
                     placeholder="e.g. TS00000025"
                     value={newIlmForm.uid}
                     onChange={(e) => setNewIlmForm({ ...newIlmForm, uid: e.target.value })}
                     required
                   />
                 </div>
-                <div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label className="form-label">ILM Light Name</label>
                   <input
                     type="text"
-                    className="form-control"
+                    className="form-input"
                     placeholder="e.g. Park St Pole #25"
                     value={newIlmForm.name}
                     onChange={(e) => setNewIlmForm({ ...newIlmForm, name: e.target.value })}
                   />
                 </div>
-                <div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label className="form-label">Rated Power (W)</label>
                   <input
                     type="number"
-                    className="form-control"
+                    className="form-input"
                     value={newIlmForm.rated_power}
                     onChange={(e) => setNewIlmForm({ ...newIlmForm, rated_power: e.target.value })}
                   />
                 </div>
-                <div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label className="form-label">Rated Voltage (V)</label>
                   <input
                     type="number"
-                    className="form-control"
+                    className="form-input"
                     value={newIlmForm.rated_voltage}
                     onChange={(e) => setNewIlmForm({ ...newIlmForm, rated_voltage: e.target.value })}
                   />

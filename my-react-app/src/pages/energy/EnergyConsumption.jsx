@@ -356,14 +356,13 @@ export default function EnergyConsumption() {
                 <th>Demand (kW)</th>
                 <th>PF</th>
                 <th>Total kWh</th>
-                <th>Energy Cost (₹)</th>
                 <th>Burn Hrs</th>
               </tr>
             </thead>
             <tbody>
               {deviceRows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
                     No device energy records found.
                   </td>
                 </tr>
@@ -382,7 +381,6 @@ export default function EnergyConsumption() {
                     <td style={{ fontWeight: 600 }}>{d.demandKw} kW</td>
                     <td className="dim">{d.pf}</td>
                     <td style={{ fontWeight: 700, color: '#a855f7' }}>{d.kwh}</td>
-                    <td className="dim">₹{d.costInr}</td>
                     <td className="dim">{d.run_hours} h</td>
                   </tr>
                 ))
