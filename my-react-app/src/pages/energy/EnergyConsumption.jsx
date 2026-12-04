@@ -200,20 +200,6 @@ export default function EnergyConsumption() {
           </div>
         </div>
 
-        {/* Total Cost in INR */}
-        <div className="kpi-card">
-          <div className="kpi-card-icon" style={{ background: 'rgba(168,85,247,0.15)', color: '#a855f7' }}>
-            <DollarSign size={18} />
-          </div>
-          <div className="kpi-card-value" style={{ color: '#a855f7' }}>
-            ₹{summary?.totalCostInr ?? '0.00'}
-          </div>
-          <div className="kpi-card-label">Estimated Electricity Cost</div>
-          <div className="kpi-card-sub" style={{ color: 'var(--text-secondary)' }}>
-            Tariff @ ₹7.50 / kWh
-          </div>
-        </div>
-
         {/* Avg Power Factor */}
         <div className="kpi-card">
           <div className="kpi-card-icon" style={{ background: 'rgba(34,197,94,0.15)', color: '#22c55e' }}>

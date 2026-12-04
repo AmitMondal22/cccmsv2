@@ -30,15 +30,35 @@ const SCHEDULE_ICON = {
   auto:         <Sliders size={13} color="#10b981" />,
 };
 
-function StatCard({ label, value, color, icon, subtext }) {
+function StatCard({ label, value, color, subtext }) {
   return (
-    <div className="stat-card" style={{ borderLeft: `3px solid ${color}`, flex: 1, minWidth: 200 }}>
-      <div className="stat-card-icon" style={{ color }}>{icon}</div>
-      <div>
-        <div className="stat-card-value">{value}</div>
-        <div className="stat-card-label">{label}</div>
-        {subtext && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{subtext}</div>}
+    <div
+      style={{
+        background: 'var(--bg-card)',
+        border: '1px solid var(--border)',
+        borderRadius: 12,
+        padding: '16px 12px',
+        textAlign: 'center',
+        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+        fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif",
+      }}
+    >
+      <div style={{ fontSize: 22, fontWeight: 800, color, lineHeight: 1.15 }}>
+        {value}
       </div>
+      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '0.4px', textTransform: 'uppercase', marginTop: 2 }}>
+        {label}
+      </div>
+      {subtext && (
+        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+          {subtext}
+        </div>
+      )}
     </div>
   );
 }
@@ -260,7 +280,7 @@ export default function CCMSList() {
       </div>
 
       {/* Stats Cards */}
-      <div className="stats-row" style={{ marginBottom: 20, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+      <div style={{ marginBottom: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
         <StatCard label="Total CCMS" value={stats.total} color="#6366f1" icon={<Building2 size={18} />} subtext="Feeder panels" />
         <StatCard label="Online CCMS" value={stats.online} color="#10b981" icon={<Wifi size={18} />} subtext={`${stats.total - stats.online} offline`} />
         <StatCard label="Total DCUs" value={stats.dcus} color="#f59e0b" icon={<Server size={18} />} subtext="Downstream concentrators" />
