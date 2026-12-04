@@ -99,30 +99,38 @@ function calcSunTimesIST(latInput, lonInput, onOffsetMin = 0, offOffsetMin = 0) 
   return { sunrise: fmt(sunriseMin), sunset: fmt(sunsetMin) };
 }
 
-/** Top 7 centered electrical KPI cards shared by Control & Schedule and Dashboard. */
-function ElectricalKpiStrip({ el = {}, ccms = {} }) {
-  const avgVoltage = el.voltage_r != null
-    ? +((Number(el.voltage_r || 0) + Number(el.voltage_y || el.voltage_r || 0) + Number(el.voltage_b || el.voltage_r || 0)) / 3).toFixed(2)
-    : 231.80;
-  const totalCurrent = el.current_r != null
-    ? +(Number(el.current_r || 0) + Number(el.current_y || 0) + Number(el.current_b || 0)).toFixed(2)
-    : 12.40;
-  const activePowerW = el.total_active_power != null
-    ? +(Number(el.total_active_power) * 1000).toFixed(2)
-    : 2680.00;
-  const avgPf = el.power_factor_avg != null ? Number(el.power_factor_avg).toFixed(2) : '0.95';
-  const freqHz = el.frequency_hz != null ? Number(el.frequency_hz).toFixed(2) : '50.00';
-  const cumEnergy = el.energy_kwh != null ? Number(el.energy_kwh).toFixed(2) : '61.16';
-  const burnHours = ccms.burn_hours != null ? Number(ccms.burn_hours).toFixed(2) : '550.00';
+/** Top centered electrical KPI cards shared by Control & Schedule and Live Data. */
+function ElectricalKpiStrip({ el = {}, ccms = {}, hideVoltage = false }) {
+  const avgVoltage = el.voltage_avg_ln != null
+    ? Number(el.voltage_avg_ln)
+    : (el.voltage_r != null
+      ? +((Number(el.voltage_r || 0) + Number(el.voltage_y || 0) + Number(el.voltage_b || 0)) / 3).toFixed(2)
+      : 0);
+  const totalCurrent = el.current_avg != null
+    ? Number(el.current_avg)
+    : (el.current_r != null
+      ? +(Number(el.current_r || 0) + Number(el.current_y || 0) + Number(el.current_b || 0)).toFixed(2)
+      : 0);
+  const activePowerKw = el.total_active_power != null
+    ? Number(el.total_active_power)
+    : 0;
+  const avgPf = el.power_factor_avg != null ? Number(el.power_factor_avg).toFixed(2) : '0.00';
+  const freqHz = el.frequency_hz != null ? Number(el.frequency_hz).toFixed(2) : '0.00';
+  const cumEnergy = el.energy_kwh != null ? Number(el.energy_kwh).toFixed(2) : '0.00';
+  const burnHours = el.run_hours != null
+    ? Number(el.run_hours).toFixed(2)
+    : (ccms.burn_hours != null ? Number(ccms.burn_hours).toFixed(2) : '0.00');
 
   const kpis = [
-    { val: avgVoltage.toFixed(2),   unit: 'V',   label: 'VOLTAGE',           sub: 'Safe (190-255V)',    color: '#0ea5e9' },
-    { val: totalCurrent.toFixed(2), unit: 'A',   label: 'CURRENT',           sub: 'Load Current',       color: '#10b981' },
-    { val: activePowerW.toFixed(2), unit: 'W',   label: 'ACTIVE POWER',      sub: '',                   color: '#f97316' },
-    { val: avgPf,                   unit: '',    label: 'POWER FACTOR',      sub: '',                   color: '#a855f7' },
-    { val: freqHz,                  unit: 'Hz',  label: 'GRID FREQ',         sub: 'Nominal 50Hz',       color: '#0ea5e9' },
-    { val: cumEnergy,               unit: 'kWh', label: 'CUMULATIVE ENERGY', sub: 'Total Consumption',  color: '#f59e0b' },
-    { val: burnHours,               unit: 'h',   label: 'BURN HOURS',        sub: 'Lifetime Operation', color: '#ec4899' },
+    ...(!hideVoltage ? [{ val: avgVoltage.toFixed(2), unit: 'V', label: 'AVG L-N (AVLN)', sub: 'Phase to Neutral', color: '#0ea5e9' }] : []),
+    { val: Number(el.voltage_avg_ll || 0).toFixed(2), unit: 'V',   label: 'AVG L-L (AVLL)',   sub: `${Number(el.voltage_ry || 0).toFixed(0)}/${Number(el.voltage_yb || 0).toFixed(0)}/${Number(el.voltage_rb || 0).toFixed(0)} V`, color: '#0284c7' },
+    { val: totalCurrent.toFixed(2),                  unit: 'A',   label: 'CURRENT (AVGI)',   sub: 'Load Current',       color: '#10b981' },
+    { val: activePowerKw.toFixed(2),                 unit: 'kW',  label: 'POWER (TOTKW)',    sub: 'Total Active Power', color: '#f97316' },
+    { val: avgPf,                                    unit: '',    label: 'PF (AVGPF)',       sub: 'Power Factor',       color: '#a855f7' },
+    { val: freqHz,                                   unit: 'Hz',  label: 'GRID FREQ',        sub: 'Frequency',          color: '#0ea5e9' },
+    { val: cumEnergy,                                unit: 'kWh', label: 'ENERGY (TOTKWH)',  sub: 'Total Consumption',  color: '#f59e0b' },
+    { val: burnHours,                                unit: 'h',   label: 'RUN HOURS',        sub: 'RUNHR',              color: '#ec4899' },
+    { val: el.do0 || 'OFF',                          unit: '',    label: 'RELAY (DO0)',      sub: 'Digital Output',     color: el.do0 === 'ON' ? '#10b981' : '#64748b' },
   ];
 
   return (
@@ -162,46 +170,45 @@ function ElectricalKpiStrip({ el = {}, ccms = {} }) {
   );
 }
 
-function PhaseControlCard({ phase, voltage, current, power, switchOn, onControlClick }) {
+function PhaseControlCard({ phase, voltage, current, power, pf, freq, kwh, switchOn, onControlClick }) {
   const meta = PHASE_COLORS[phase] || PHASE_COLORS.R;
-  const numVoltage = voltage != null ? Number(voltage) : 230.0;
-  const numCurrent = current != null ? Number(current) : 12.4;
-  const numPower = power != null ? Number(power) : +(numVoltage * numCurrent * 0.94 / 1000);
+  const numVoltage = voltage != null ? Number(voltage) : 0;
+  const numCurrent = current != null ? Number(current) : 0;
+  const numPower = power != null ? Number(power) : 0;
+  const numPf = pf != null ? Number(pf) : 0;
+  const numFreq = freq != null ? Number(freq) : 0;
+  const numKwh = kwh != null ? Number(kwh) : 0;
   const phaseTitle = phase === 'R' ? 'Phase R (Red)' : phase === 'Y' ? 'Phase Y (Yellow)' : 'Phase B (Blue)';
 
   return (
     <div style={{
       background: 'var(--bg-card)',
-      border: `1.5px solid ${meta.bd}`,
-      borderRadius: 14,
+      border: '1px solid var(--border)',
+      borderTop: `3px solid ${meta.bd}`,
+      borderRadius: 12,
       overflow: 'hidden',
       display: 'flex',
       flexDirection: 'column',
-      boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
+      boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
     }}>
-      {/* Soft tinted header */}
+      {/* Clean Header */}
       <div style={{
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
         padding: '12px 16px',
-        background: meta.bg,
+        borderBottom: '1px solid var(--border)',
+        background: 'var(--bg-card)',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{
-            width: 28,
-            height: 28,
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+          <span style={{
+            width: 10,
+            height: 10,
             borderRadius: '50%',
             background: meta.bd,
-            color: '#fff',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 13,
-            fontWeight: 700,
-          }}>
-            {phase}
-          </div>
+            boxShadow: `0 0 0 3px ${meta.bg}`,
+            flexShrink: 0,
+          }} />
           <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
             {phaseTitle}
           </span>
@@ -209,10 +216,10 @@ function PhaseControlCard({ phase, voltage, current, power, switchOn, onControlC
 
         <span style={{
           fontSize: 11,
-          fontWeight: 700,
-          padding: '3px 10px',
+          fontWeight: 600,
+          padding: '2px 9px',
           borderRadius: 999,
-          background: switchOn ? 'rgba(16,185,129,0.16)' : 'rgba(100,116,139,0.14)',
+          background: switchOn ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)',
           color: switchOn ? '#059669' : '#64748b',
           display: 'inline-flex',
           alignItems: 'center',
@@ -223,51 +230,41 @@ function PhaseControlCard({ phase, voltage, current, power, switchOn, onControlC
         </span>
       </div>
 
-      {/* Metrics Row */}
-      <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: 8,
-          background: 'var(--bg-secondary)',
-          border: '1px solid var(--border)',
-          borderRadius: 10,
-          padding: '10px 12px',
-        }}>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Voltage</div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>
-              {numVoltage.toFixed(1)} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>V</span>
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Current</div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>
-              {numCurrent.toFixed(1)} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>A</span>
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Load</div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}>
-              {numPower.toFixed(2)} <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>kW</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Status & View Lights */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 12, fontWeight: 600, color: switchOn ? '#059669' : '#64748b' }}>
-            {switchOn ? '● Feeder Active' : '○ Feeder OFF'}
-          </span>
-
-          <button
-            type="button"
-            onClick={onControlClick}
-            className="btn btn-secondary btn-sm"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}
-          >
-            <ExternalLink size={12} /> View Lights
-          </button>
+      {/* Metrics 2-Column Table */}
+      <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+            <tbody>
+              {[
+                ['Voltage',      numVoltage.toFixed(2), 'V',   '#0ea5e9'],
+                ['Current',      numCurrent.toFixed(2), 'A',   '#10b981'],
+                ['Load',         numPower.toFixed(2),   'kW',  '#f97316'],
+                ['Power Factor', numPf.toFixed(2),      '',    '#a855f7'],
+                ['Frequency',    numFreq.toFixed(2),    'Hz',  'var(--text-primary)'],
+                ['Energy',       numKwh.toFixed(2),     'kWh', '#f59e0b'],
+              ].map(([label, val, unit, valColor], idx) => (
+                <tr
+                  key={label}
+                  style={{
+                    borderTop: idx > 0 ? '1px solid var(--border)' : 'none',
+                    background: idx % 2 === 1 ? 'var(--bg-secondary)' : 'var(--bg-card)',
+                  }}
+                >
+                  <td style={{ padding: '8px 14px', color: 'var(--text-secondary)', fontWeight: 500, width: '52%' }}>
+                    {label}
+                  </td>
+                  <td style={{ padding: '8px 14px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700, color: valColor }}>
+                    {val}
+                    {unit && (
+                      <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)', marginLeft: 4 }}>
+                        {unit}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -298,7 +295,7 @@ export default function CCMSDetail() {
   const [liveStreaming, setLiveStreaming] = useState(true);
 
   // Control State
-  const [controlMode, setControlMode] = useState('astronomical');
+  const [controlMode, setControlMode] = useState('manual');
   const [phaseStates, setPhaseStates] = useState({ R: true, Y: true, B: true });
   const [dimLevel, setDimLevel] = useState(100);
   const [onOffset, setOnOffset] = useState(-5);
@@ -333,7 +330,7 @@ export default function CCMSDetail() {
       const res = await getCCMS(id);
       const d = res.data?.id !== undefined ? res.data : (res.data?.data || res.data);
       setCcms(d);
-      setControlMode(d.schedule_mode || 'astronomical');
+      setControlMode('manual');
       setPhaseStates({
         R: d.phase_r_state ?? true,
         Y: d.phase_y_state ?? true,
@@ -871,15 +868,21 @@ export default function CCMSDetail() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12.5, color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
             <strong style={{ color: 'var(--text-primary)' }}>{ccms.uid || `CCMS-${id}`}</strong>
+            {ccms.imei && (
+              <>
+                <span>·</span>
+                <span>IMEI: {ccms.imei}</span>
+              </>
+            )}
             <span>·</span>
-            <span>Meter: {ccms.meter_serial || 'MTR-88219'}</span>
+            <span>Meter: {ccms.meter_serial || '—'}</span>
             <span>·</span>
-            <span>Capacity: {ccms.panel_capacity_kva || '45'} kVA</span>
+            <span>Capacity: {ccms.panel_capacity_kva ? `${ccms.panel_capacity_kva} kVA` : '—'}</span>
             <span>·</span>
-            <span>{hierarchy?.metrics?.total_devices || pDev.total_count || allDevices.length || 36} Fixtures</span>
+            <span>{hierarchy?.metrics?.total_devices ?? pDev.total_count ?? allDevices.length ?? 0} Fixtures</span>
             <span>·</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-              <MapPin size={12} /> {ccms.latitude?.toFixed?.(4) || '19.0760'}° N, {ccms.longitude?.toFixed?.(4) || '72.8777'}° E
+              <MapPin size={12} /> {ccms.latitude != null ? `${Number(ccms.latitude).toFixed(4)}° N` : '—'}, {ccms.longitude != null ? `${Number(ccms.longitude).toFixed(4)}° E` : '—'}
             </span>
           </div>
           <div style={{ marginTop: 4, fontSize: 11.5, color: 'var(--text-muted)' }}>
@@ -994,8 +997,8 @@ export default function CCMSDetail() {
             </div>
           )}
 
-          {/* Top 7 Centered Electrical KPI Cards */}
-          <ElectricalKpiStrip el={el} ccms={ccms} />
+          {/* Top Centered Electrical KPI Cards */}
+          <ElectricalKpiStrip el={el} ccms={ccms} hideVoltage />
 
           {/* 3-Phase Cards Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
@@ -1003,7 +1006,10 @@ export default function CCMSDetail() {
               phase="R"
               voltage={el.voltage_r ?? el.vr}
               current={el.current_r ?? el.ir}
-              power={el.active_power_r}
+              power={el.kw_r ?? el.r?.power_kw}
+              pf={el.pf_r ?? el.r?.pf}
+              freq={ccms.latest_telemetry?.freq_r ?? el.frequency_hz}
+              kwh={el.kwh_r}
               switchOn={phaseStates.R}
               onToggle={handleTogglePhase}
               onControlClick={() => setTab('hierarchy')}
@@ -1013,7 +1019,10 @@ export default function CCMSDetail() {
               phase="Y"
               voltage={el.voltage_y ?? el.vy}
               current={el.current_y ?? el.iy}
-              power={el.active_power_y}
+              power={el.kw_y ?? el.y?.power_kw}
+              pf={el.pf_y ?? el.y?.pf}
+              freq={ccms.latest_telemetry?.freq_y ?? el.frequency_hz}
+              kwh={el.kwh_y}
               switchOn={phaseStates.Y}
               onToggle={handleTogglePhase}
               onControlClick={() => setTab('hierarchy')}
@@ -1023,7 +1032,10 @@ export default function CCMSDetail() {
               phase="B"
               voltage={el.voltage_b ?? el.vb}
               current={el.current_b ?? el.ib}
-              power={el.active_power_b}
+              power={el.kw_b ?? el.b?.power_kw}
+              pf={el.pf_b ?? el.b?.pf}
+              freq={ccms.latest_telemetry?.freq_b ?? el.frequency_hz}
+              kwh={el.kwh_b}
               switchOn={phaseStates.B}
               onToggle={handleTogglePhase}
               onControlClick={() => setTab('hierarchy')}
@@ -1049,8 +1061,8 @@ export default function CCMSDetail() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {[
                   { key: 'manual',       label: 'Manual Mode',    desc: 'Manually switch ON / OFF',                icon: Sliders,  color: '#2563eb' },
-                  { key: 'auto',         label: 'Scheduled Mode', desc: 'Daily fixed ON and OFF time',             icon: Calendar, color: '#64748b' },
-                  { key: 'astronomical', label: 'Automatic Mode', desc: 'Auto ON & OFF by latitude / longitude',   icon: Sun,      color: '#f59e0b' },
+                  // { key: 'auto',         label: 'Scheduled Mode', desc: 'Daily fixed ON and OFF time',             icon: Calendar, color: '#64748b' },
+                  // { key: 'astronomical', label: 'Automatic Mode', desc: 'Auto ON & OFF by latitude / longitude',   icon: Sun,      color: '#f59e0b' },
                 ].map((m) => {
                   const Icon = m.icon;
                   const active = controlMode === m.key;
@@ -1099,7 +1111,7 @@ export default function CCMSDetail() {
             {/* Right: Dynamic Control Card Based on Selected Operating Mode */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {/* 1. MANUAL MODE -> Show Single Master ON / OFF Control */}
-              {controlMode === 'manual' && (
+              {(controlMode === 'manual' || true) && (
                 <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -1155,94 +1167,14 @@ export default function CCMSDetail() {
                 </div>
               )}
 
-              {/* 2. SCHEDULED MODE -> Show ON Time and OFF Time Inputs */}
+              {/* 2. SCHEDULED MODE & 3. AUTOMATIC MODE (Hidden / Commented) */}
+              {/*
               {controlMode === 'auto' && (
                 <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    <Calendar size={18} color="#2563eb" /> Daily Schedule Time (ON / OFF)
-                  </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                    Enter fixed daily ON and OFF times for automatic switching.
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                    <div>
-                      <label className="form-label" style={{ fontSize: 12 }}>Light ON Time</label>
-                      <input type="time" className="form-input" value={manualOnTime} onChange={e => setManualOnTime(e.target.value)} />
-                    </div>
-                    <div>
-                      <label className="form-label" style={{ fontSize: 12 }}>Light OFF Time</label>
-                      <input type="time" className="form-input" value={manualOffTime} onChange={e => setManualOffTime(e.target.value)} />
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    disabled={savingCtrl}
-                    onClick={() => handleSaveSchedule({ mode: 'auto', schedule_mode: 'auto', manual_on_time: manualOnTime, manual_off_time: manualOffTime })}
-                  >
-                    <Save size={14} /> {savingCtrl ? 'Saving Schedule...' : 'Save Schedule Time'}
-                  </button>
+                  ...
                 </div>
               )}
-
-              {/* 3. AUTOMATIC MODE (ASTRONOMICAL) -> Lat / Long -> Automatic ON & OFF Time */}
-              {controlMode === 'astronomical' && (() => {
-                const sunTimes = calcSunTimesIST(autoLat, autoLon, onOffset, offOffset);
-                return (
-                  <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      <Sun size={18} color="#f59e0b" /> Astronomical Auto Mode (Lat / Long)
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                      Automatically calculates daily ON (Sunset) and OFF (Sunrise) times from coordinates.
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                      <div>
-                        <label className="form-label" style={{ fontSize: 12 }}>Latitude</label>
-                        <input type="number" step="0.0001" className="form-input" value={autoLat} onChange={e => setAutoLat(e.target.value)} />
-                      </div>
-                      <div>
-                        <label className="form-label" style={{ fontSize: 12 }}>Longitude</label>
-                        <input type="number" step="0.0001" className="form-input" value={autoLon} onChange={e => setAutoLon(e.target.value)} />
-                      </div>
-                      <div>
-                        <label className="form-label" style={{ fontSize: 12 }}>Sunset ON Offset (min)</label>
-                        <input type="number" className="form-input" value={onOffset} onChange={e => setOnOffset(e.target.value)} />
-                      </div>
-                      <div>
-                        <label className="form-label" style={{ fontSize: 12 }}>Sunrise OFF Offset (min)</label>
-                        <input type="number" className="form-input" value={offOffset} onChange={e => setOffOffset(e.target.value)} />
-                      </div>
-                    </div>
-
-                    <div style={{
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
-                      padding: '10px 14px', borderRadius: 8, background: 'var(--bg-secondary)', border: '1px solid var(--border)', fontSize: 12.5,
-                    }}>
-                      <span>Auto ON (Sunset): <strong style={{ color: '#f59e0b' }}>{sunTimes.sunset}</strong></span>
-                      <span>Auto OFF (Sunrise): <strong style={{ color: '#2563eb' }}>{sunTimes.sunrise}</strong></span>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ width: '100%', justifyContent: 'center' }}
-                      disabled={savingCtrl}
-                      onClick={() => handleSaveSchedule({
-                        mode: 'astronomical',
-                        schedule_mode: 'astronomical',
-                        latitude: parseFloat(autoLat),
-                        longitude: parseFloat(autoLon),
-                        on_offset_minutes: onOffset,
-                        off_offset_minutes: offOffset,
-                      })}
-                    >
-                      <Save size={14} /> {savingCtrl ? 'Saving Location...' : 'Save Lat/Long & Auto Mode'}
-                    </button>
-                  </div>
-                );
-              })()}
+              */}
             </div>
           </div>
         </div>
@@ -1284,11 +1216,46 @@ export default function CCMSDetail() {
         </div>
       )}
 
-      {/* TAB 3: DASHBOARD / OVERVIEW */}
+      {/* TAB 3: LIVE DATA / OVERVIEW */}
       {tab === 'overview' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           {/* Top 7 Centered Electrical KPI Cards */}
           <ElectricalKpiStrip el={el} ccms={ccms} />
+
+          {/* Live 3-Phase CCMS Packet Telemetry Breakdown */}
+          <div style={{ ...cardStyle, padding: '16px 20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Live 3-Phase Meter &amp; Relay Readings
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+                <span style={{ padding: '3px 10px', borderRadius: 999, fontWeight: 600, background: el.do0 === 'ON' ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)', color: el.do0 === 'ON' ? '#10b981' : 'var(--text-muted)' }}>
+                  DO0: {el.do0 || 'OFF'}
+                </span>
+                <span style={{ padding: '3px 10px', borderRadius: 999, fontWeight: 600, background: el.do1 === 'ON' ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)', color: el.do1 === 'ON' ? '#10b981' : 'var(--text-muted)' }}>
+                  DO1: {el.do1 || 'OFF'}
+                </span>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, fontSize: 12.5 }}>
+              {[
+                { label: 'Phase Voltage (VR / VY / VB)', val: `${Number(el.voltage_r || 0).toFixed(2)} / ${Number(el.voltage_y || 0).toFixed(2)} / ${Number(el.voltage_b || 0).toFixed(2)} V` },
+                { label: 'Avg L-N Voltage (AVLN)', val: `${Number(el.voltage_avg_ln || 0).toFixed(2)} V` },
+                { label: 'Line Voltage (VRY / VYB / VRB)', val: `${Number(el.voltage_ry || 0).toFixed(2)} / ${Number(el.voltage_yb || 0).toFixed(2)} / ${Number(el.voltage_rb || 0).toFixed(2)} V` },
+                { label: 'Avg L-L Voltage (AVLL)', val: `${Number(el.voltage_avg_ll || 0).toFixed(2)} V` },
+                { label: 'Phase Current (IR / IY / IB)', val: `${Number(el.current_r || 0).toFixed(2)} / ${Number(el.current_y || 0).toFixed(2)} / ${Number(el.current_b || 0).toFixed(2)} A` },
+                { label: 'Avg Current (AVGI)', val: `${Number(el.current_avg || 0).toFixed(2)} A` },
+                { label: 'Phase kW (kW1 / kW2 / kW3)', val: `${Number(el.kw_r || 0).toFixed(2)} / ${Number(el.kw_y || 0).toFixed(2)} / ${Number(el.kw_b || 0).toFixed(2)} kW` },
+                { label: 'Phase PF (PF1 / PF2 / PF3)', val: `${Number(el.pf_r || 0).toFixed(2)} / ${Number(el.pf_y || 0).toFixed(2)} / ${Number(el.pf_b || 0).toFixed(2)}` },
+                { label: 'Phase Energy (kWh1 / kWh2 / kWh3)', val: `${Number(el.kwh_r || 0).toFixed(2)} / ${Number(el.kwh_y || 0).toFixed(2)} / ${Number(el.kwh_b || 0).toFixed(2)} kWh` },
+              ].map((item) => (
+                <div key={item.label} style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 3 }}>{item.label}</div>
+                  <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{item.val}</div>
+                </div>
+              ))}
+            </div>
+          </div>
 
           {/* Telemetry Charts: Voltage (V), Current (A), Power (W) */}
           {(() => {
@@ -1623,12 +1590,12 @@ export default function CCMSDetail() {
       {/* TAB 5: ENERGY ANALYTICS */}
       {tab === 'reconciliation' && (() => {
         const summary = analyticsData?.summary || {
-          ccms_kwh: recon_.total_metered_kwh || 1840.5,
-          ilm_kwh: recon_.total_device_kwh || 1785.2,
-          diff_kwh: +(Number(recon_.total_metered_kwh || 1840.5) - Number(recon_.total_device_kwh || 1785.2)).toFixed(2),
-          diff_pct: recon_.variance_pct || 3.0,
-          avg_load_kw: 2.68,
-          peak_load_kw: 3.12,
+          ccms_kwh: recon_.total_metered_kwh || 0,
+          ilm_kwh: recon_.total_device_kwh || 0,
+          diff_kwh: +(Number(recon_.total_metered_kwh || 0) - Number(recon_.total_device_kwh || 0)).toFixed(2),
+          diff_pct: recon_.variance_pct || 0,
+          avg_load_kw: 0,
+          peak_load_kw: 0,
           total_ilm_devices: allDevices.length,
         };
         const series = analyticsData?.series || [];

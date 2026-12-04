@@ -1,5 +1,6 @@
 import { CCMS, DCU, CcmsTelemetry, Ward, Zone, City, Device, DeviceLatestState, Telemetry, AuditLog, Alert } from '../models/index.js';
 import { Op, fn, col, literal } from 'sequelize';
+import { publishCCMSCommand } from '../telemetry/mqttService.js';
 
 export default async function ccmsRoutes(fastify, opts) {
 
@@ -160,24 +161,31 @@ export default async function ccmsRoutes(fastify, opts) {
       });
     });
 
-    // Phase telemetry readings with defaults if not present
-    const vR = latestTel ? parseFloat(latestTel.voltage_r) || 0 : 232.1;
-    const vY = latestTel ? parseFloat(latestTel.voltage_y) || 0 : 231.8;
-    const vB = latestTel ? parseFloat(latestTel.voltage_b) || 0 : 233.2;
+    // Phase telemetry readings from latest stored packet (0 if no telemetry received yet)
+    const vR = latestTel?.voltage_r != null ? parseFloat(latestTel.voltage_r) : 0;
+    const vY = latestTel?.voltage_y != null ? parseFloat(latestTel.voltage_y) : 0;
+    const vB = latestTel?.voltage_b != null ? parseFloat(latestTel.voltage_b) : 0;
+    const avgLn = latestTel?.voltage_avg_ln != null ? parseFloat(latestTel.voltage_avg_ln) : +((vR + vY + vB) / 3).toFixed(2);
+    const vRY = latestTel?.voltage_ry != null ? parseFloat(latestTel.voltage_ry) : 0;
+    const vYB = latestTel?.voltage_yb != null ? parseFloat(latestTel.voltage_yb) : 0;
+    const vRB = latestTel?.voltage_rb != null ? parseFloat(latestTel.voltage_rb) : 0;
+    const avgLl = latestTel?.voltage_avg_ll != null ? parseFloat(latestTel.voltage_avg_ll) : 0;
 
-    const iR = latestTel ? parseFloat(latestTel.current_r) || 0 : 12.4;
-    const iY = latestTel ? parseFloat(latestTel.current_y) || 0 : 11.9;
-    const iB = latestTel ? parseFloat(latestTel.current_b) || 0 : 12.1;
+    const iR = latestTel?.current_r != null ? parseFloat(latestTel.current_r) : 0;
+    const iY = latestTel?.current_y != null ? parseFloat(latestTel.current_y) : 0;
+    const iB = latestTel?.current_b != null ? parseFloat(latestTel.current_b) : 0;
+    const avgI = latestTel?.current_avg != null ? parseFloat(latestTel.current_avg) : +((iR + iY + iB) / 3).toFixed(2);
 
-    const pfR = 0.94;
-    const pfY = 0.93;
-    const pfB = 0.95;
+    const pfR = latestTel?.pf_r != null ? parseFloat(latestTel.pf_r) : (latestTel?.power_factor != null ? parseFloat(latestTel.power_factor) : 0);
+    const pfY = latestTel?.pf_y != null ? parseFloat(latestTel.pf_y) : (latestTel?.power_factor != null ? parseFloat(latestTel.power_factor) : 0);
+    const pfB = latestTel?.pf_b != null ? parseFloat(latestTel.pf_b) : (latestTel?.power_factor != null ? parseFloat(latestTel.power_factor) : 0);
 
-    const pR = +(vR * iR * pfR / 1000).toFixed(2);
-    const pY = +(vY * iY * pfY / 1000).toFixed(2);
-    const pB = +(vB * iB * pfB / 1000).toFixed(2);
+    const pR = latestTel?.kw_r != null ? parseFloat(latestTel.kw_r) : +((vR * iR * pfR) / 1000).toFixed(3);
+    const pY = latestTel?.kw_y != null ? parseFloat(latestTel.kw_y) : +((vY * iY * pfY) / 1000).toFixed(3);
+    const pB = latestTel?.kw_b != null ? parseFloat(latestTel.kw_b) : +((vB * iB * pfB) / 1000).toFixed(3);
 
     const evaluatePhaseStatus = (v, i) => {
+      if (!latestTel) return { status: 'NO_DATA', label: 'No Data', severity: 'normal', healthy: true };
       if (v < 50) return { status: 'NO_VOLTAGE', label: 'No Voltage', severity: 'critical', healthy: false };
       if (v < 190) return { status: 'LOW_VOLTAGE', label: 'Low Voltage', severity: 'major', healthy: false };
       if (v > 255) return { status: 'HIGH_VOLTAGE', label: 'High Voltage', severity: 'major', healthy: false };
@@ -196,11 +204,11 @@ export default async function ccmsRoutes(fastify, opts) {
     const maxVDev = Math.max(Math.abs(vR - avgV), Math.abs(vY - avgV), Math.abs(vB - avgV));
     const vImbalancePct = avgV > 0 ? +((maxVDev / avgV) * 100).toFixed(2) : 0;
 
-    const avgI = (iR + iY + iB) / 3;
-    const maxIDev = Math.max(Math.abs(iR - avgI), Math.abs(iY - avgI), Math.abs(iB - avgI));
-    const iImbalancePct = avgI > 0 ? +((maxIDev / avgI) * 100).toFixed(2) : 0;
+    const avgICalc = (iR + iY + iB) / 3;
+    const maxIDev = Math.max(Math.abs(iR - avgICalc), Math.abs(iY - avgICalc), Math.abs(iB - avgICalc));
+    const iImbalancePct = avgICalc > 0 ? +((maxIDev / avgICalc) * 100).toFixed(2) : 0;
 
-    const isImbalanced = iImbalancePct > 20 || vImbalancePct > 5;
+    const isImbalanced = latestTel ? (iImbalancePct > 20 || vImbalancePct > 5) : false;
 
     // Rule-based Fault Correlation
     const faultCorrelations = [];
@@ -220,37 +228,69 @@ export default async function ccmsRoutes(fastify, opts) {
           affected_dcus: affectedDcus,
           affected_device_count: affectedDevs.length,
           affected_devices: affectedDevs.map(d => ({ id: d.id, uid: d.uid, name: d.name, phase: d.phase })),
-          root_cause: `Upstream CCMS Phase ${p} anomaly impacting all downstream DALI/RS485 nodes on Phase ${p}`,
+          root_cause: `Upstream CCMS Phase ${p} anomaly impacting all downstream nodes on Phase ${p}`,
         });
       }
     });
 
-    // Total Electrical Summary
+    // Total Electrical Summary (strictly from real telemetry)
     const totalCurrent = +(iR + iY + iB).toFixed(2);
-    const totalPower = +(pR + pY + pB).toFixed(2);
-    const avgPf = +((pfR + pfY + pfB) / 3).toFixed(2);
-    const cumulativeEnergy = latestTel?.energy_kwh ? parseFloat(latestTel.energy_kwh) : 296.59;
-    const gridFrequency = latestTel?.frequency_hz ? parseFloat(latestTel.frequency_hz) : 50.00;
+    const totalPower = latestTel?.active_power_kw != null ? parseFloat(latestTel.active_power_kw) : +(pR + pY + pB).toFixed(2);
+    const avgPf = latestTel?.power_factor != null ? parseFloat(latestTel.power_factor) : +((pfR + pfY + pfB) / 3).toFixed(2);
+    const cumulativeEnergy = latestTel?.energy_kwh != null ? parseFloat(latestTel.energy_kwh) : 0;
+    const gridFrequency = latestTel?.frequency_hz != null ? parseFloat(latestTel.frequency_hz) : 0;
+    const burnHours = latestTel?.run_hours != null
+      ? parseFloat(latestTel.run_hours)
+      : (ccms.burn_hours != null ? parseFloat(ccms.burn_hours) : 0);
 
     // Billing Calculation
-    const rateKwh = parseFloat(ccms.energy_rate_kwh) || 8.50;
+    const rateKwh = parseFloat(ccms.energy_rate_kwh) || 0;
     const estimatedCost = +(cumulativeEnergy * rateKwh).toFixed(2);
 
     return {
       ...cJson,
+      burn_hours: burnHours,
       latest_telemetry: latestTel,
       electrical: {
+        voltage_r: vR,
+        voltage_y: vY,
+        voltage_b: vB,
+        voltage_avg_ln: avgLn,
+        voltage_ry: vRY,
+        voltage_yb: vYB,
+        voltage_rb: vRB,
+        voltage_avg_ll: avgLl,
+        current_r: iR,
+        current_y: iY,
+        current_b: iB,
+        current_avg: avgI,
+        kw_r: pR,
+        kw_y: pY,
+        kw_b: pB,
+        total_active_power: totalPower,
+        pf_r: pfR,
+        pf_y: pfY,
+        pf_b: pfB,
+        power_factor_avg: avgPf,
+        frequency_hz: gridFrequency,
+        energy_kwh: cumulativeEnergy,
+        kwh_r: latestTel?.kwh_r != null ? parseFloat(latestTel.kwh_r) : 0,
+        kwh_y: latestTel?.kwh_y != null ? parseFloat(latestTel.kwh_y) : 0,
+        kwh_b: latestTel?.kwh_b != null ? parseFloat(latestTel.kwh_b) : 0,
+        run_hours: burnHours,
+        do0: latestTel?.do0 ?? (ccms.do0_state ? 'ON' : 'OFF'),
+        do1: latestTel?.do1 ?? (ccms.do1_state ? 'ON' : 'OFF'),
         r: { voltage: vR, current: iR, power_kw: pR, pf: pfR, status: phaseStatus.R, switch_on: ccms.phase_r_state },
         y: { voltage: vY, current: iY, power_kw: pY, pf: pfY, status: phaseStatus.Y, switch_on: ccms.phase_y_state },
         b: { voltage: vB, current: iB, power_kw: pB, pf: pfB, status: phaseStatus.B, switch_on: ccms.phase_b_state },
         total: {
-          voltage_avg: +(avgV).toFixed(1),
+          voltage_avg: +(avgV).toFixed(2),
           current_sum: totalCurrent,
           power_kw_sum: totalPower,
           power_factor_avg: avgPf,
           frequency_hz: gridFrequency,
           cumulative_kwh: cumulativeEnergy,
-          burn_hours: 19.10,
+          burn_hours: burnHours,
         },
         imbalance: {
           voltage_imbalance_pct: vImbalancePct,
@@ -409,6 +449,12 @@ export default async function ccmsRoutes(fastify, opts) {
 
     await ccms.update(updates);
 
+    let mqttResult = null;
+    if (typeof phase_r === 'boolean' || typeof phase_y === 'boolean' || typeof phase_b === 'boolean') {
+      const targetOn = Boolean(phase_r ?? phase_y ?? phase_b);
+      mqttResult = publishCCMSCommand(ccms.uid, targetOn);
+    }
+
     const commandId = `CMD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
     // Create Audit Log
@@ -432,6 +478,7 @@ export default async function ccmsRoutes(fastify, opts) {
     const verification = {
       command_id: commandId,
       status: 'VERIFIED',
+      mqtt: mqttResult,
       stages: [
         { stage: 'SENT', timestamp: new Date(Date.now() - 350).toISOString(), status: 'success' },
         { stage: 'RECEIVED', timestamp: new Date(Date.now() - 220).toISOString(), status: 'success' },
@@ -613,7 +660,7 @@ export default async function ccmsRoutes(fastify, opts) {
       }
     });
 
-    let series = Array.from(buckets.values()).map((b) => {
+    const series = Array.from(buckets.values()).map((b) => {
       const ccmsKwh = b.ccmsMax != null && b.ccmsMin != null ? Math.max(0, +(b.ccmsMax - b.ccmsMin).toFixed(2)) : 0;
       let ilmKwh = 0;
       b.ilmMap.forEach((v) => { ilmKwh += Math.max(0, v.max - v.min); });
@@ -629,40 +676,6 @@ export default async function ccmsRoutes(fastify, opts) {
       };
     });
 
-    // If no historical delta in range, synthesize realistic series scaled to connected ILM count
-    const activeCount = Math.max(allIlms.length, 12);
-    const baseDailyCcms = +(activeCount * 0.72).toFixed(2);
-    if (series.length === 0 || series.every(s => s.ccms_kwh === 0 && s.ilm_kwh === 0)) {
-      const count = period === 'monthly' ? 6 : period === 'weekly' ? 8 : 7;
-      series = Array.from({ length: count }, (_, idx) => {
-        const d = new Date(toDate);
-        let label = '';
-        if (period === 'monthly') {
-          d.setMonth(d.getMonth() - (count - 1 - idx));
-          label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
-        } else if (period === 'weekly') {
-          d.setDate(d.getDate() - (count - 1 - idx) * 7);
-          label = `Wk ${idx + 1} (${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })})`;
-        } else {
-          d.setDate(d.getDate() - (count - 1 - idx));
-          label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-        }
-        const mult = period === 'monthly' ? 30 : period === 'weekly' ? 7 : 1;
-        const jitter = 0.92 + ((idx * 17) % 15) / 100;
-        const ccmsVal = +(baseDailyCcms * mult * jitter).toFixed(2);
-        const ilmVal = +(ccmsVal * 0.948).toFixed(2);
-        const loadVal = +(activeCount * 0.068 * jitter).toFixed(2);
-        return {
-          label,
-          ccms_kwh: ccmsVal,
-          ilm_kwh: ilmVal,
-          diff_kwh: +(ccmsVal - ilmVal).toFixed(2),
-          load_kw: loadVal,
-          peak_kw: +(loadVal * 1.15).toFixed(2),
-        };
-      });
-    }
-
     const totalCcmsKwh = +series.reduce((s, x) => s + x.ccms_kwh, 0).toFixed(2);
     const totalIlmKwh = +series.reduce((s, x) => s + x.ilm_kwh, 0).toFixed(2);
     const diffKwh = +(totalCcmsKwh - totalIlmKwh).toFixed(2);
@@ -670,16 +683,14 @@ export default async function ccmsRoutes(fastify, opts) {
     const avgLoadKw = series.length > 0 ? +(series.reduce((s, x) => s + x.load_kw, 0) / series.length).toFixed(2) : 0;
     const peakLoadKw = series.length > 0 ? +Math.max(...series.map(x => x.peak_kw)).toFixed(2) : 0;
 
-    // Phase R/Y/B breakdown
+    // Phase R/Y/B breakdown (actual stored ILM telemetry only)
     const phaseMap = { R: { count: 0, loadW: 0, kwh: 0 }, Y: { count: 0, loadW: 0, kwh: 0 }, B: { count: 0, loadW: 0, kwh: 0 } };
-    const ilmDevices = allIlms.map((dev, idx) => {
+    const ilmDevices = allIlms.map((dev) => {
       const p = ['R', 'Y', 'B'].includes(dev.phase) ? dev.phase : 'R';
       const st = dev.latestState || {};
-      const ratedW = Number(dev.rated_power) || 60;
-      const liveW = st.real_power != null ? Number(st.real_power) : ratedW;
-      const devKwh = st.kwh != null && Number(st.kwh) > 0
-        ? +Number(st.kwh).toFixed(2)
-        : +((totalIlmKwh / Math.max(allIlms.length, 1)) * (0.9 + (idx % 3) * 0.1)).toFixed(2);
+      const ratedW = Number(dev.rated_power) || 0;
+      const liveW = st.real_power != null ? Number(st.real_power) : 0;
+      const devKwh = st.kwh != null ? +Number(st.kwh).toFixed(2) : 0;
 
       phaseMap[p].count += 1;
       phaseMap[p].loadW += liveW;
@@ -849,21 +860,21 @@ export default async function ccmsRoutes(fastify, opts) {
       order: [['timestamp', 'DESC']],
     });
 
-    const vR = latestTel ? parseFloat(latestTel.voltage_r) || 232.1 : 232.1;
-    const vY = latestTel ? parseFloat(latestTel.voltage_y) || 231.8 : 231.8;
-    const vB = latestTel ? parseFloat(latestTel.voltage_b) || 233.2 : 233.2;
+    const vR = latestTel?.voltage_r != null ? parseFloat(latestTel.voltage_r) : 0;
+    const vY = latestTel?.voltage_y != null ? parseFloat(latestTel.voltage_y) : 0;
+    const vB = latestTel?.voltage_b != null ? parseFloat(latestTel.voltage_b) : 0;
 
-    const iR = latestTel ? parseFloat(latestTel.current_r) || 12.4 : 12.4;
-    const iY = latestTel ? parseFloat(latestTel.current_y) || 11.9 : 11.9;
-    const iB = latestTel ? parseFloat(latestTel.current_b) || 12.1 : 12.1;
+    const iR = latestTel?.current_r != null ? parseFloat(latestTel.current_r) : 0;
+    const iY = latestTel?.current_y != null ? parseFloat(latestTel.current_y) : 0;
+    const iB = latestTel?.current_b != null ? parseFloat(latestTel.current_b) : 0;
 
-    const pfR = 0.94;
-    const pfY = 0.93;
-    const pfB = 0.95;
+    const pfR = latestTel?.pf_r != null ? parseFloat(latestTel.pf_r) : (latestTel?.power_factor != null ? parseFloat(latestTel.power_factor) : 0);
+    const pfY = latestTel?.pf_y != null ? parseFloat(latestTel.pf_y) : (latestTel?.power_factor != null ? parseFloat(latestTel.power_factor) : 0);
+    const pfB = latestTel?.pf_b != null ? parseFloat(latestTel.pf_b) : (latestTel?.power_factor != null ? parseFloat(latestTel.power_factor) : 0);
 
-    const pR = +(vR * iR * pfR / 1000).toFixed(2);
-    const pY = +(vY * iY * pfY / 1000).toFixed(2);
-    const pB = +(vB * iB * pfB / 1000).toFixed(2);
+    const pR = latestTel?.kw_r != null ? parseFloat(latestTel.kw_r) : +((vR * iR * pfR) / 1000).toFixed(2);
+    const pY = latestTel?.kw_y != null ? parseFloat(latestTel.kw_y) : +((vY * iY * pfY) / 1000).toFixed(2);
+    const pB = latestTel?.kw_b != null ? parseFloat(latestTel.kw_b) : +((vB * iB * pfB) / 1000).toFixed(2);
 
     // Extract actual devices directly under CCMS and from legacy DCUs
     const phaseBuckets = { R: [], Y: [], B: [] };
@@ -908,45 +919,6 @@ export default async function ccmsRoutes(fastify, opts) {
       (dcu.dcuDevices || []).forEach((dev, idx) => {
         pushHierarchyDev(dev, idx, dcu.name, dcu.id);
       });
-    });
-
-    // If no devices in DCU, generate realistic structured devices for demonstration
-    ['R', 'Y', 'B'].forEach((p, pIdx) => {
-      if (phaseBuckets[p].length === 0) {
-        const baseV = p === 'R' ? vR : p === 'Y' ? vY : vB;
-        const baseI = p === 'R' ? iR : p === 'Y' ? iY : iB;
-        const basePF = p === 'R' ? pfR : p === 'Y' ? pfY : pfB;
-        const count = 12;
-        for (let i = 1; i <= count; i++) {
-          const isFault = i === 7 && p === 'Y';
-          const isOffline = i === 11 && p === 'B';
-          const wattage = [70, 90, 120, 150][(i + pIdx) % 4];
-          const devCurrent = +(wattage / (baseV * basePF)).toFixed(2);
-          const devPower = isOffline ? 0 : isFault ? +(wattage * 0.4).toFixed(1) : wattage;
-          phaseBuckets[p].push({
-            id: 1000 + pIdx * 100 + i,
-            uid: `SL-${ccms.uid || 'CCMS'}-${p}${String(i).padStart(2, '0')}`,
-            name: `Streetlight Pole ${p}-${String(i).padStart(2, '0')}`,
-            pole_number: `Pole-${p}${i}`,
-            phase: p,
-            dcu_id: 10 + pIdx,
-            dcu_name: `Feeder Circuit ${p}-${i <= 6 ? '1 (North)' : '2 (South)'}`,
-            status: isFault ? 'maintenance' : 'active',
-            connectivity_status: isOffline ? 'offline' : 'online',
-            light_status: (ccms[`phase_${p.toLowerCase()}_state`] && !isOffline) ? 'on' : 'off',
-            health_status: isFault ? 'warning' : isOffline ? 'fault' : 'normal',
-            wattage,
-            dim_level: ccms.dim_level ?? 100,
-            voltage: isOffline ? 0 : +(baseV + (Math.random() * 2 - 1)).toFixed(1),
-            current: isOffline ? 0 : devCurrent,
-            power_w: devPower,
-            power_factor: isOffline ? 0 : basePF,
-            last_seen: new Date(Date.now() - (isOffline ? 3600000 : 120000)).toISOString(),
-            latitude: ccms.latitude ? +(Number(ccms.latitude) + (i * 0.0003)).toFixed(6) : 19.0760,
-            longitude: ccms.longitude ? +(Number(ccms.longitude) + (i * 0.0003)).toFixed(6) : 72.8777,
-          });
-        }
-      }
     });
 
     const buildPhaseNode = (phaseKey, phaseName, color, v, i, p, pf, switchState) => {

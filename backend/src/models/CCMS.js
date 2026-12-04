@@ -52,6 +52,10 @@ const CCMS = sequelize.define('CCMS', {
   billing_start_day: { type: DataTypes.INTEGER, defaultValue: 1 },
 
   // Extra metadata (JSON)
+  imei: { type: DataTypes.STRING(30) },
+  burn_hours: { type: DataTypes.DECIMAL(10, 2), defaultValue: 0 },
+  do0_state: { type: DataTypes.BOOLEAN, defaultValue: false },
+  do1_state: { type: DataTypes.BOOLEAN, defaultValue: false },
   notes: { type: DataTypes.TEXT },
 }, { tableName: 'ccms' });
 

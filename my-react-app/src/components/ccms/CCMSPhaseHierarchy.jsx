@@ -35,6 +35,7 @@ export default function CCMSPhaseHierarchy({
 
   const [selectedPhase, setSelectedPhase] = useState('ALL'); // 'ALL' | 'R' | 'Y' | 'B'
   const [treeOpen, setTreeOpen] = useState(true);
+  const [openPhases, setOpenPhases] = useState({ R: true, Y: false, B: false });
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
 
@@ -135,32 +136,93 @@ export default function CCMSPhaseHierarchy({
             {phases.map((p) => {
               const theme = PHASE_THEMES[p.phase] || PHASE_THEMES.R;
               const isSelected = selectedPhase === p.phase;
+              const isPhOpen = !!openPhases[p.phase];
+              const phDevices = p.devices || [];
               return (
-                <div
-                  key={p.phase}
-                  onClick={() => setSelectedPhase(p.phase)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    padding: '7px 10px',
-                    borderRadius: 8,
-                    cursor: 'pointer',
-                    background: isSelected ? theme.bg : 'transparent',
-                    border: isSelected ? `1px solid ${theme.border}` : '1px solid transparent',
-                    fontSize: 12.5,
-                    fontWeight: isSelected ? 700 : 500,
-                    color: isSelected ? theme.color : 'var(--text-primary)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: theme.color }} />
-                    <span>{theme.name}</span>
+                <div key={p.phase}>
+                  <div
+                    onClick={() => setSelectedPhase(p.phase)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '7px 10px',
+                      borderRadius: 8,
+                      cursor: 'pointer',
+                      background: isSelected ? theme.bg : 'transparent',
+                      border: isSelected ? `1px solid ${theme.border}` : '1px solid transparent',
+                      fontSize: 12.5,
+                      fontWeight: isSelected ? 700 : 500,
+                      color: isSelected ? theme.color : 'var(--text-primary)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenPhases(prev => ({ ...prev, [p.phase]: !prev[p.phase] }));
+                        }}
+                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', display: 'flex' }}
+                      >
+                        {isPhOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      </button>
+                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: theme.color }} />
+                      <span>{theme.name}</span>
+                    </div>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      ({phDevices.length})
+                    </span>
                   </div>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    ({p.devices?.length || 0})
-                  </span>
+
+                  {isPhOpen && phDevices.length > 0 && (
+                    <div style={{
+                      marginLeft: 16,
+                      paddingLeft: 10,
+                      borderLeft: '1px dashed var(--border)',
+                      marginTop: 4,
+                      marginBottom: 4,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                    }}>
+                      {phDevices.map((dev) => {
+                        const isOnline = dev.connectivity_status === 'online';
+                        return (
+                          <div
+                            key={dev.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/devices/${dev.id}`);
+                            }}
+                            title={`Open ${dev.name || dev.uid}`}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              padding: '5px 8px',
+                              borderRadius: 6,
+                              cursor: 'pointer',
+                              fontSize: 12,
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            <span style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: '50%',
+                              background: isOnline ? '#10b981' : '#94a3b8',
+                              flexShrink: 0,
+                            }} />
+                            <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {dev.uid} {dev.name ? `· ${dev.name}` : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -207,76 +269,87 @@ export default function CCMSPhaseHierarchy({
           </div>
         </div>
 
-        {/* Only Devices Grid */}
+        {/* Only Devices Table */}
         {visibleDevices.length === 0 ? (
           <div style={{ padding: 36, textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
             No devices found for this selection.
           </div>
         ) : (
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-            gap: 12,
-          }}>
-            {visibleDevices.map((dev) => {
-              const theme = PHASE_THEMES[dev.phase] || PHASE_THEMES.R;
-              const isOnline = dev.connectivity_status === 'online';
-              const isFault = dev.health_status === 'fault' || dev.health_status === 'warning';
-              return (
-                <div
-                  key={dev.id}
-                  onClick={() => navigate(`/devices/${dev.id}`)}
-                  title="Click to open device dashboard"
-                  style={{
-                    padding: '11px 12px',
-                    borderRadius: 10,
-                    border: `1px solid ${isFault ? '#ef4444' : 'var(--border)'}`,
-                    background: 'var(--bg-secondary)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 10,
-                    transition: 'border-color 0.15s, transform 0.15s',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = theme.border;
-                    e.currentTarget.style.transform = 'translateY(-1px)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = isFault ? '#ef4444' : 'var(--border)';
-                    e.currentTarget.style.transform = 'none';
-                  }}
-                >
-                  <Lightbulb size={18} color={dev.light_status === 'on' ? '#f59e0b' : theme.color} style={{ flexShrink: 0, marginTop: 2 }} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>{dev.uid}</span>
-                      <span style={{
-                        fontSize: 10,
-                        fontWeight: 700,
-                        padding: '2px 7px',
-                        borderRadius: 999,
-                        background: isFault ? 'rgba(239,68,68,0.14)' : isOnline ? 'rgba(16,185,129,0.14)' : 'rgba(100,116,139,0.14)',
-                        color: isFault ? '#ef4444' : isOnline ? '#10b981' : '#64748b',
-                      }}>
-                        {isFault ? 'Fault' : isOnline ? 'Online' : 'Offline'}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {dev.name}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <Zap size={11} color={theme.color} /> {dev.voltage} V · {dev.power_w} W
-                      </span>
-                      <span style={{ color: 'var(--brand)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                        Open <ArrowUpRight size={11} />
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="data-table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 10, overflowX: 'auto' }}>
+            <table className="data-table" style={{ fontSize: 12.5 }}>
+              <thead>
+                <tr>
+                  <th>UID</th>
+                  <th>Device Name</th>
+                  <th>Phase</th>
+                  <th>Status</th>
+                  <th>Light</th>
+                  <th>Voltage (V)</th>
+                  <th>Power (W)</th>
+                  <th style={{ textAlign: 'right' }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleDevices.map((dev) => {
+                  const theme = PHASE_THEMES[dev.phase] || PHASE_THEMES.R;
+                  const isOnline = dev.connectivity_status === 'online';
+                  const isFault = dev.health_status === 'fault' || dev.health_status === 'warning';
+                  const isLightOn = dev.light_status === 'on' || dev.light_status === 1 || dev.light_status === true;
+                  return (
+                    <tr
+                      key={dev.id}
+                      onClick={() => navigate(`/devices/${dev.id}`)}
+                      style={{ cursor: 'pointer' }}
+                      title="Click to open device dashboard"
+                    >
+                      <td style={{ fontWeight: 700, color: 'var(--brand)', whiteSpace: 'nowrap' }}>{dev.uid}</td>
+                      <td style={{ color: 'var(--text-primary)' }}>{dev.name}</td>
+                      <td>
+                        <span style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: theme.soft,
+                          color: theme.color,
+                          whiteSpace: 'nowrap',
+                        }}>
+                          Phase {dev.phase}
+                        </span>
+                      </td>
+                      <td>
+                        <span style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: isFault ? 'rgba(239,68,68,0.14)' : isOnline ? 'rgba(16,185,129,0.14)' : 'rgba(100,116,139,0.14)',
+                          color: isFault ? '#ef4444' : isOnline ? '#10b981' : '#64748b',
+                        }}>
+                          {isFault ? 'Fault' : isOnline ? 'Online' : 'Offline'}
+                        </span>
+                      </td>
+                      <td>
+                        <span style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: isLightOn ? '#f59e0b' : 'var(--text-muted)',
+                        }}>
+                          {isLightOn ? 'ON' : 'OFF'}
+                        </span>
+                      </td>
+                      <td style={{ fontVariantNumeric: 'tabular-nums' }}>{dev.voltage != null ? `${Number(dev.voltage).toFixed(1)} V` : '—'}</td>
+                      <td style={{ fontVariantNumeric: 'tabular-nums' }}>{dev.power_w != null ? `${Number(dev.power_w).toFixed(1)} W` : '—'}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <span style={{ color: 'var(--brand)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12 }}>
+                          Open <ArrowUpRight size={12} />
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </section>

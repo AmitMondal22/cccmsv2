@@ -13,6 +13,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { sequelize } from './models/index.js';
 import { startUDPServer, startOfflineDetector } from './telemetry/udpServer.js';
+import { startMQTTClient } from './telemetry/mqttService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -123,6 +124,9 @@ async function start() {
 
     // Start UDP telemetry server
     startUDPServer();
+
+    // Start MQTT telemetry subscriber & command publisher
+    startMQTTClient();
 
     // Start background offline detector
     startOfflineDetector();

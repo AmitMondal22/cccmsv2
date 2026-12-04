@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
-import { sequelize, User } from './src/models/index.js';
+import bcrypt from 'bcrypt';
+import { sequelize, User, Project, City, Zone, Ward } from './src/models/index.js';
 
 // Enforce Indian Standard Time globally
 process.env.TZ = 'Asia/Kolkata';
@@ -46,9 +47,26 @@ async function main() {
     }
 
     if (userCount === 0) {
-      console.log('🌱 Database is empty (0 users found). Running initial database seed...');
-      await runScript('src/db/seed.js');
-      console.log('✅ Initial database seed completed!');
+      if (process.env.ENABLE_SEED === 'true') {
+        console.log('🌱 Database is empty and ENABLE_SEED=true. Running seed...');
+        await runScript('src/db/seed.js');
+        console.log('✅ Initial database seed completed!');
+      } else {
+        console.log('🔐 Creating default Admin user and base Ward (no dummy/seed telemetry)...');
+        const password_hash = await bcrypt.hash('admin123', 10);
+        await User.create({
+          name: 'System Administrator',
+          email: 'admin@techavo.io',
+          password_hash,
+          role: 'admin',
+          is_active: true,
+        });
+        const project = await Project.create({ name: 'Default Project', code: 'PRJ-01' });
+        const city = await City.create({ name: 'Default City', code: 'CTY-01', project_id: project.id });
+        const zone = await Zone.create({ name: 'Default Zone', code: 'ZN-01', city_id: city.id });
+        await Ward.create({ name: 'Default Ward', code: 'WD-01', zone_id: zone.id });
+        console.log('✅ Default Admin & base Ward initialized.');
+      }
     } else {
       console.log(`ℹ️ Existing database detected with ${userCount} user(s). Skipping seed.`);
     }
