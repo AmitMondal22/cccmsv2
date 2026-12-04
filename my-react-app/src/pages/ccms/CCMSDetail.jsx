@@ -6,7 +6,7 @@ import {
   Activity, ShieldAlert, Power, Layers,
   DollarSign, ArrowUpRight, SlidersHorizontal,
   Settings, History, Building2, Check, ShieldCheck, Cpu, Lightbulb,
-  Network, GitBranch, Plus, Trash2, Gauge, ExternalLink, Hand, Calendar
+  Network, GitBranch, Plus, Trash2, Gauge, ExternalLink, Hand, Calendar, Download
 } from 'lucide-react';
 import Modal from '../../components/common/Modal.jsx';
 import CCMSActivityLog from '../../components/ccms/CCMSActivityLog.jsx';
@@ -33,13 +33,14 @@ import {
 } from '../../api/ccms.api.js';
 
 const TABS = [
-  { id: 'control',        label: 'Control & Schedule',     icon: Sliders       },
-  { id: 'hierarchy',      label: 'Phase & Device Tree',    icon: GitBranch     },
-  { id: 'overview',       label: 'Dashboard',              icon: Activity      },
-  { id: 'reconciliation', label: 'Energy Analytics',       icon: BarChart3     },
-  { id: 'faults',         label: 'Faults & Alarms',        icon: ShieldAlert   },
-  { id: 'activity',       label: 'Audit & Activity',       icon: History       },
-  { id: 'settings',       label: 'Station Settings',       icon: Settings      },
+  { id: 'control',        label: 'Control & Schedule', icon: Sliders       },
+  { id: 'hierarchy',      label: 'Device Tree',        icon: GitBranch     },
+  { id: 'overview',       label: 'Live Data',          icon: Activity      },
+  { id: 'telemetry',      label: 'History',            icon: Clock         },
+  { id: 'reconciliation', label: 'Analytics',          icon: BarChart3     },
+  { id: 'faults',         label: 'Faults & Alarms',    icon: ShieldAlert   },
+  { id: 'activity',       label: 'Audit & Activity',   icon: History       },
+  { id: 'settings',       label: 'Station Settings',   icon: Settings      },
 ];
 
 const PHASE_COLORS = {
@@ -316,6 +317,16 @@ export default function CCMSDetail() {
   // Filter for assets
   const [phaseFilter, setPhaseFilter] = useState('ALL');
 
+  // History Telemetry Date Range (Default 24h, max 7 days)
+  const formatDateInput = (d) => {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const [historyPreset, setHistoryPreset] = useState('24h'); // '24h' | 'custom'
+  const [historyFrom, setHistoryFrom] = useState(() => formatDateInput(new Date(Date.now() - 24 * 60 * 60 * 1000)));
+  const [historyTo, setHistoryTo] = useState(() => formatDateInput(new Date()));
+  const [historyRangeError, setHistoryRangeError] = useState('');
+
   const loadCCMS = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
@@ -432,14 +443,26 @@ export default function CCMSDetail() {
     } catch {}
   };
 
-  const loadTelemetry = useCallback(async () => {
+  const loadTelemetry = useCallback(async (overrideFrom, overrideTo, overridePreset) => {
     try {
-      const r = await getCCMSTelemetry(id, { limit: 40 });
+      const preset = overridePreset ?? historyPreset;
+      let fromIso;
+      let toIso;
+      if (preset === '24h') {
+        fromIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        toIso = new Date().toISOString();
+      } else {
+        const f = overrideFrom ?? historyFrom;
+        const t = overrideTo ?? historyTo;
+        fromIso = new Date(`${f}T00:00:00`).toISOString();
+        toIso = new Date(`${t}T23:59:59.999`).toISOString();
+      }
+      const r = await getCCMSTelemetry(id, { from: fromIso, to: toIso, limit: 500 });
       setTelemetry(Array.isArray(r.data) ? r.data : []);
     } catch {
       setTelemetry([]);
     }
-  }, [id]);
+  }, [id, historyPreset, historyFrom, historyTo]);
 
   const loadEnergy = useCallback(async () => {
     try {
@@ -1371,6 +1394,232 @@ export default function CCMSDetail() {
         </div>
       )}
 
+      {/* TAB 4: HISTORICAL TELEMETRY LOG */}
+      {tab === 'telemetry' && (() => {
+        const maxRangeMs = 7 * 24 * 60 * 60 * 1000;
+        const todayStr = formatDateInput(new Date());
+
+        const handleFromChange = (val) => {
+          setHistoryFrom(val);
+          setHistoryPreset('custom');
+          if (!val || !historyTo) return;
+          const diff = new Date(`${historyTo}T00:00:00`) - new Date(`${val}T00:00:00`);
+          if (diff < 0) {
+            setHistoryTo(val);
+            setHistoryRangeError('');
+          } else if (diff > maxRangeMs) {
+            const clampedTo = formatDateInput(new Date(new Date(`${val}T00:00:00`).getTime() + maxRangeMs));
+            setHistoryTo(clampedTo > todayStr ? todayStr : clampedTo);
+            setHistoryRangeError('Maximum selectable range is 7 days (adjusted automatically).');
+          } else {
+            setHistoryRangeError('');
+          }
+        };
+
+        const handleToChange = (val) => {
+          setHistoryTo(val);
+          setHistoryPreset('custom');
+          if (!val || !historyFrom) return;
+          const diff = new Date(`${val}T00:00:00`) - new Date(`${historyFrom}T00:00:00`);
+          if (diff < 0) {
+            setHistoryFrom(val);
+            setHistoryRangeError('');
+          } else if (diff > maxRangeMs) {
+            const clampedFrom = formatDateInput(new Date(new Date(`${val}T00:00:00`).getTime() - maxRangeMs));
+            setHistoryFrom(clampedFrom);
+            setHistoryRangeError('Maximum selectable range is 7 days (adjusted automatically).');
+          } else {
+            setHistoryRangeError('');
+          }
+        };
+
+        const applyHistoryRange = () => {
+          if (!historyFrom || !historyTo) return;
+          const diff = new Date(`${historyTo}T00:00:00`) - new Date(`${historyFrom}T00:00:00`);
+          if (diff < 0 || diff > maxRangeMs) {
+            setHistoryRangeError('Please select a valid date range (maximum 7 days).');
+            return;
+          }
+          setHistoryRangeError('');
+          setHistoryPreset('custom');
+          loadTelemetry(historyFrom, historyTo, 'custom');
+        };
+
+        const resetLast24h = () => {
+          const from24 = formatDateInput(new Date(Date.now() - 24 * 60 * 60 * 1000));
+          const toNow = formatDateInput(new Date());
+          setHistoryFrom(from24);
+          setHistoryTo(toNow);
+          setHistoryPreset('24h');
+          setHistoryRangeError('');
+          loadTelemetry(from24, toNow, '24h');
+        };
+
+        return (
+        <div className="card" style={{ fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif" }}>
+          <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <div className="card-title">Historical Telemetry Log ({telemetry.length} data points)</div>
+              <div className="card-subtitle">
+                {historyPreset === '24h'
+                  ? 'Showing last 24 hours of 3-Phase CCMS readings (IST)'
+                  : `Showing ${historyFrom} to ${historyTo} (max 7 days, IST)`}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>From</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={historyFrom}
+                  max={todayStr}
+                  onChange={(e) => handleFromChange(e.target.value)}
+                  style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>To</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={historyTo}
+                  min={historyFrom || undefined}
+                  max={todayStr}
+                  onChange={(e) => handleToChange(e.target.value)}
+                  style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                />
+              </div>
+              <button type="button" className="btn btn-primary btn-sm" onClick={applyHistoryRange}>
+                Apply
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${historyPreset === '24h' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={resetLast24h}
+              >
+                Last 24h
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  const headers = ['Timestamp (IST)', 'Voltage R (V)', 'Voltage Y (V)', 'Voltage B (V)', 'Current R (A)', 'Current Y (A)', 'Current B (A)', 'Active Power (kW)', 'Power Factor', 'Energy (kWh)', 'Frequency (Hz)', 'Source'];
+                  const rows = telemetry.map((t) => [
+                    `"${t.timestamp ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}"`,
+                    t.voltage_r ?? '',
+                    t.voltage_y ?? '',
+                    t.voltage_b ?? '',
+                    t.current_r ?? '',
+                    t.current_y ?? '',
+                    t.current_b ?? '',
+                    t.active_power_kw ?? '',
+                    t.power_factor ?? '',
+                    t.energy_kwh ?? '',
+                    t.frequency_hz ?? '',
+                    t.source || 'udp',
+                  ].join(','));
+                  const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `ccms-${ccms.uid || id}-telemetry.csv`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <Download size={13} /> Export CSV
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadTelemetry()}>
+                <RefreshCw size={13} /> Refresh
+              </button>
+            </div>
+          </div>
+
+          {historyRangeError && (
+            <div style={{
+              margin: '0 20px 12px',
+              padding: '8px 12px',
+              borderRadius: 8,
+              background: 'rgba(245,158,11,0.12)',
+              border: '1px solid rgba(245,158,11,0.35)',
+              color: '#d97706',
+              fontSize: 12,
+              fontWeight: 600,
+            }}>
+              {historyRangeError}
+            </div>
+          )}
+
+          <div className="data-table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp (IST)</th>
+                  <th>Voltage R / Y / B (V)</th>
+                  <th>Current R / Y / B (A)</th>
+                  <th>Active Power (kW)</th>
+                  <th>Power Factor</th>
+                  <th>Energy (kWh)</th>
+                  <th>Frequency (Hz)</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                {telemetry.map((t, i) => (
+                  <tr key={t.id || i}>
+                    <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                      {t.timestamp
+                        ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+                        : '—'}
+                    </td>
+                    <td style={{ fontSize: 12.5, fontWeight: 600, color: '#0ea5e9', whiteSpace: 'nowrap' }}>
+                      {t.voltage_r != null ? Number(t.voltage_r).toFixed(1) : '—'} / {t.voltage_y != null ? Number(t.voltage_y).toFixed(1) : '—'} / {t.voltage_b != null ? Number(t.voltage_b).toFixed(1) : '—'}
+                    </td>
+                    <td style={{ fontSize: 12.5, fontWeight: 600, color: '#10b981', whiteSpace: 'nowrap' }}>
+                      {t.current_r != null ? Number(t.current_r).toFixed(2) : '—'} / {t.current_y != null ? Number(t.current_y).toFixed(2) : '—'} / {t.current_b != null ? Number(t.current_b).toFixed(2) : '—'}
+                    </td>
+                    <td style={{ fontWeight: 700, color: '#f97316' }}>
+                      {t.active_power_kw != null ? `${Number(t.active_power_kw).toFixed(2)} kW` : '—'}
+                    </td>
+                    <td style={{ fontWeight: 600, color: '#a855f7' }}>
+                      {t.power_factor != null ? Number(t.power_factor).toFixed(2) : '—'}
+                    </td>
+                    <td style={{ fontWeight: 600, color: '#f59e0b' }}>
+                      {t.energy_kwh != null ? Number(t.energy_kwh).toFixed(2) : '—'}
+                    </td>
+                    <td className="dim">
+                      {t.frequency_hz != null ? `${Number(t.frequency_hz).toFixed(2)} Hz` : '50.00 Hz'}
+                    </td>
+                    <td>
+                      <span style={{
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: 'rgba(37,99,235,0.1)',
+                        color: '#2563eb',
+                        textTransform: 'uppercase',
+                      }}>
+                        {t.source || 'udp'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {telemetry.length === 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
+                      No historical telemetry records available for this CCMS station.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        );
+      })()}
+
       {/* TAB 5: ENERGY ANALYTICS */}
       {tab === 'reconciliation' && (() => {
         const summary = analyticsData?.summary || {
@@ -1768,7 +2017,7 @@ export default function CCMSDetail() {
       {/* TAB 8: AUDIT & ACTIVITY */}
       {tab === 'activity' && (
         <div style={{ ...cardStyle }}>
-          <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 16, color: 'var(--text-primary)' }}>
+          <div style={{ fontSize: 15, fontWeight: 500, marginBottom: 16, color: 'var(--text-primary)' }}>
             Station Settings & Control Activity Audit Log
           </div>
           <CCMSActivityLog

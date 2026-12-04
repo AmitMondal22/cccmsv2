@@ -164,10 +164,111 @@ export default function CCMSActivityLog({ logs = [], loading = false, onRefresh 
           </div>
         </div>
       ) : (
-        <div>
-          {filteredLogs.map((log) => (
-            <ActivityLogCard key={log.id} log={log} />
-          ))}
+        <div className="data-table-wrap" style={{ border: '1px solid var(--border)', borderRadius: 10, overflowX: 'auto' }}>
+          <table className="data-table" style={{ fontSize: 12 }}>
+            <thead>
+              <tr>
+                <th style={{ padding: '8px 10px', fontSize: 11, fontWeight: 500 }}>Time (IST)</th>
+                <th style={{ padding: '8px 10px', fontSize: 11, fontWeight: 500 }}>Action</th>
+                <th style={{ padding: '8px 10px', fontSize: 11, fontWeight: 500 }}>Description</th>
+                <th style={{ padding: '8px 10px', fontSize: 11, fontWeight: 500 }}>Parameter Changes</th>
+                <th style={{ padding: '8px 10px', fontSize: 11, fontWeight: 500 }}>User</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredLogs.map((log) => {
+                const isSettings = log.action === 'CCMS_SETTINGS_UPDATE';
+                const isControl = log.action === 'CCMS_CONTROL_COMMAND';
+                const isCreated = log.action === 'CCMS_STATION_CREATED';
+                const actionLabel = isSettings ? 'Settings' : isControl ? 'Control' : 'Created';
+                const actionColor = isSettings ? '#2563eb' : isControl ? '#f59e0b' : '#10b981';
+
+                const changes = [];
+                if (log.new_value && typeof log.new_value === 'object') {
+                  Object.keys(log.new_value).forEach((k) => {
+                    if (['id', 'created_at', 'updated_at'].includes(k)) return;
+                    const oldV = log.old_value ? log.old_value[k] : undefined;
+                    const newV = log.new_value[k];
+                    if (oldV !== undefined && String(oldV) !== String(newV)) {
+                      changes.push({ key: k, oldVal: oldV, newVal: newV });
+                    } else if (isCreated && newV !== undefined && newV !== null && newV !== '') {
+                      changes.push({ key: k, oldVal: null, newVal: newV });
+                    }
+                  });
+                }
+
+                const rawTime = log.created_at || log.createdAt;
+                const timeFormatted = rawTime
+                  ? new Date(rawTime).toLocaleString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: true,
+                    })
+                  : '—';
+
+                return (
+                  <tr key={log.id}>
+                    <td style={{ padding: '7px 10px', fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                      {timeFormatted}
+                    </td>
+                    <td style={{ padding: '7px 10px', whiteSpace: 'nowrap' }}>
+                      <span style={{
+                        fontSize: 11,
+                        fontWeight: 500,
+                        padding: '2px 7px',
+                        borderRadius: 999,
+                        background: `${actionColor}16`,
+                        color: actionColor,
+                      }}>
+                        {actionLabel}
+                      </span>
+                    </td>
+                    <td style={{ padding: '7px 10px', fontSize: 12, fontWeight: 400, color: 'var(--text-primary)' }}>
+                      {log.description || 'Settings modified'}
+                    </td>
+                    <td style={{ padding: '7px 10px', fontSize: 11.5 }}>
+                      {changes.length === 0 ? (
+                        <span style={{ color: 'var(--text-muted)' }}>—</span>
+                      ) : (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {changes.map((ch, idx) => (
+                            <span
+                              key={idx}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                padding: '2px 6px',
+                                borderRadius: 5,
+                                background: 'var(--bg-secondary)',
+                                border: '1px solid var(--border)',
+                                fontSize: 11,
+                              }}
+                            >
+                              <span style={{ color: 'var(--text-secondary)' }}>{PARAM_LABELS[ch.key] || ch.key.replace(/_/g, ' ')}:</span>
+                              {ch.oldVal !== null && (
+                                <>
+                                  <span style={{ color: '#ef4444', textDecoration: 'line-through' }}>{formatParamVal(ch.oldVal, ch.key)}</span>
+                                  <span style={{ color: 'var(--text-muted)' }}>→</span>
+                                </>
+                              )}
+                              <span style={{ color: '#10b981', fontWeight: 400 }}>{formatParamVal(ch.newVal, ch.key)}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: '7px 10px', fontSize: 11.5, fontWeight: 400, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                      {log.user_name || 'Administrator'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
