@@ -33,9 +33,9 @@ import {
 } from '../../api/ccms.api.js';
 
 const TABS = [
+  { id: 'overview',       label: 'Live Data',          icon: Activity      },
   { id: 'control',        label: 'Control & Schedule', icon: Sliders       },
   { id: 'hierarchy',      label: 'Device Tree',        icon: GitBranch     },
-  { id: 'overview',       label: 'Live Data',          icon: Activity      },
   { id: 'telemetry',      label: 'History',            icon: Clock         },
   { id: 'reconciliation', label: 'Analytics',          icon: BarChart3     },
   { id: 'faults',         label: 'Faults & Alarms',    icon: ShieldAlert   },
@@ -275,7 +275,7 @@ export default function CCMSDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
 
-  const [tab, setTab] = useState('control');
+  const [tab, setTab] = useState('overview');
   const [ccms, setCcms] = useState(null);
   const [loading, setLoading] = useState(true);
   const [telemetry, setTelemetry] = useState([]);
