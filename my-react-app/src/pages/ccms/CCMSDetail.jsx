@@ -1219,87 +1219,119 @@ export default function CCMSDetail() {
       {/* TAB 3: LIVE DATA / OVERVIEW */}
       {tab === 'overview' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {/* Top 7 Centered Electrical KPI Cards */}
-          <ElectricalKpiStrip el={el} ccms={ccms} />
-
-          {/* Live 3-Phase CCMS Packet Telemetry Breakdown */}
-          <div style={{ ...cardStyle, padding: '16px 20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
-                Live 3-Phase Meter &amp; Relay Readings
-              </div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
-                <span style={{ padding: '3px 10px', borderRadius: 999, fontWeight: 600, background: el.do0 === 'ON' ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)', color: el.do0 === 'ON' ? '#10b981' : 'var(--text-muted)' }}>
-                  DO0: {el.do0 || 'OFF'}
-                </span>
-                <span style={{ padding: '3px 10px', borderRadius: 999, fontWeight: 600, background: el.do1 === 'ON' ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)', color: el.do1 === 'ON' ? '#10b981' : 'var(--text-muted)' }}>
-                  DO1: {el.do1 || 'OFF'}
-                </span>
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, fontSize: 12.5 }}>
-              {[
-                { label: 'Phase Voltage (VR / VY / VB)', val: `${Number(el.voltage_r || 0).toFixed(2)} / ${Number(el.voltage_y || 0).toFixed(2)} / ${Number(el.voltage_b || 0).toFixed(2)} V` },
-                { label: 'Avg L-N Voltage (AVLN)', val: `${Number(el.voltage_avg_ln || 0).toFixed(2)} V` },
-                { label: 'Line Voltage (VRY / VYB / VRB)', val: `${Number(el.voltage_ry || 0).toFixed(2)} / ${Number(el.voltage_yb || 0).toFixed(2)} / ${Number(el.voltage_rb || 0).toFixed(2)} V` },
-                { label: 'Avg L-L Voltage (AVLL)', val: `${Number(el.voltage_avg_ll || 0).toFixed(2)} V` },
-                { label: 'Phase Current (IR / IY / IB)', val: `${Number(el.current_r || 0).toFixed(2)} / ${Number(el.current_y || 0).toFixed(2)} / ${Number(el.current_b || 0).toFixed(2)} A` },
-                { label: 'Avg Current (AVGI)', val: `${Number(el.current_avg || 0).toFixed(2)} A` },
-                { label: 'Phase kW (kW1 / kW2 / kW3)', val: `${Number(el.kw_r || 0).toFixed(2)} / ${Number(el.kw_y || 0).toFixed(2)} / ${Number(el.kw_b || 0).toFixed(2)} kW` },
-                { label: 'Phase PF (PF1 / PF2 / PF3)', val: `${Number(el.pf_r || 0).toFixed(2)} / ${Number(el.pf_y || 0).toFixed(2)} / ${Number(el.pf_b || 0).toFixed(2)}` },
-                { label: 'Phase Energy (kWh1 / kWh2 / kWh3)', val: `${Number(el.kwh_r || 0).toFixed(2)} / ${Number(el.kwh_y || 0).toFixed(2)} / ${Number(el.kwh_b || 0).toFixed(2)} kWh` },
-              ].map((item) => (
-                <div key={item.label} style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 3 }}>{item.label}</div>
-                  <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{item.val}</div>
+          {/* Unified Header-Type Centered KPI Cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+            {[
+              { val: Number(el.voltage_avg_ln || 0).toFixed(2), unit: 'V', label: 'AVG VOLTAGE (L-N)', sub: `R: ${Number(el.voltage_r || 0).toFixed(1)} · Y: ${Number(el.voltage_y || 0).toFixed(1)} · B: ${Number(el.voltage_b || 0).toFixed(1)} V`, color: '#0ea5e9' },
+              { val: Number(el.voltage_avg_ll || 0).toFixed(2), unit: 'V', label: 'AVG VOLTAGE (L-L)', sub: `RY: ${Number(el.voltage_ry || 0).toFixed(0)} · YB: ${Number(el.voltage_yb || 0).toFixed(0)} · RB: ${Number(el.voltage_rb || 0).toFixed(0)} V`, color: '#0284c7' },
+              { val: Number(el.voltage_r || 0).toFixed(2), unit: 'V', label: 'PHASE R VOLTAGE', sub: `Line VRY: ${Number(el.voltage_ry || 0).toFixed(2)} V`, color: '#ef4444' },
+              { val: Number(el.voltage_y || 0).toFixed(2), unit: 'V', label: 'PHASE Y VOLTAGE', sub: `Line VYB: ${Number(el.voltage_yb || 0).toFixed(2)} V`, color: '#f59e0b' },
+              { val: Number(el.voltage_b || 0).toFixed(2), unit: 'V', label: 'PHASE B VOLTAGE', sub: `Line VRB: ${Number(el.voltage_rb || 0).toFixed(2)} V`, color: '#3b82f6' },
+              { val: Number(el.current_avg || 0).toFixed(2), unit: 'A', label: 'AVG CURRENT', sub: `R: ${Number(el.current_r || 0).toFixed(2)} · Y: ${Number(el.current_y || 0).toFixed(2)} · B: ${Number(el.current_b || 0).toFixed(2)} A`, color: '#10b981' },
+              { val: Number(el.total_active_power || 0).toFixed(2), unit: 'kW', label: 'TOTAL ACTIVE POWER', sub: `R: ${Number(el.kw_r || 0).toFixed(2)} · Y: ${Number(el.kw_y || 0).toFixed(2)} · B: ${Number(el.kw_b || 0).toFixed(2)} kW`, color: '#f97316' },
+              { val: Number(el.power_factor_avg || 0).toFixed(2), unit: '', label: 'AVG POWER FACTOR', sub: `R: ${Number(el.pf_r || 0).toFixed(2)} · Y: ${Number(el.pf_y || 0).toFixed(2)} · B: ${Number(el.pf_b || 0).toFixed(2)}`, color: '#a855f7' },
+              { val: Number(el.frequency_hz || 0).toFixed(2), unit: 'Hz', label: 'GRID FREQUENCY', sub: 'Nominal 50 Hz', color: '#0ea5e9' },
+              { val: Number(el.energy_kwh || 0).toFixed(2), unit: 'kWh', label: 'TOTAL ENERGY', sub: `R: ${Number(el.kwh_r || 0).toFixed(2)} · Y: ${Number(el.kwh_y || 0).toFixed(2)} · B: ${Number(el.kwh_b || 0).toFixed(2)}`, color: '#f59e0b' },
+              { val: Number(el.run_hours ?? ccms.burn_hours ?? 0).toFixed(2), unit: 'h', label: 'RUN HOURS', sub: 'Lifetime Operation', color: '#ec4899' },
+              { val: el.do0 || 'OFF', unit: '', label: 'RELAY (DO0)', sub: 'Digital Output', color: el.do0 === 'ON' ? '#10b981' : '#64748b' },
+            ].map((item) => (
+              <div
+                key={item.label}
+                style={{
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 12,
+                  padding: '16px 12px',
+                  textAlign: 'center',
+                  boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 4,
+                }}
+              >
+                <div style={{ fontSize: 20, fontWeight: 800, color: item.color, lineHeight: 1.15 }}>
+                  {item.val}
+                  {item.unit && <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--text-muted)', marginLeft: 3 }}>{item.unit}</span>}
                 </div>
-              ))}
-            </div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '0.4px', marginTop: 2 }}>
+                  {item.label}
+                </div>
+                {item.sub && (
+                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                    {item.sub}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
 
-          {/* Telemetry Charts: Voltage (V), Current (A), Power (W) */}
+          {/* Telemetry Charts: Voltage (V), Current (A), Power (kW), PF & Frequency */}
           {(() => {
-            const chartData = telemetry.length > 0
-              ? [...telemetry].reverse().map((row) => {
-                  const vr = Number(row.voltage_r) || 0;
-                  const vy = Number(row.voltage_y) || 0;
-                  const vb = Number(row.voltage_b) || 0;
-                  const ir = Number(row.current_r) || 0;
-                  const iy = Number(row.current_y) || 0;
-                  const ib = Number(row.current_b) || 0;
-                  const kw = Number(row.active_power_kw);
-                  const powerW = !isNaN(kw) && kw > 0
-                    ? Math.round(kw * 1000)
-                    : Math.round((vr * ir + vy * iy + vb * ib) * (Number(row.power_factor) || 0.94));
-                  const ts = row.timestamp ? new Date(row.timestamp) : new Date();
-                  return {
-                    time: ts.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }),
-                    vr: +vr.toFixed(1),
-                    vy: +vy.toFixed(1),
-                    vb: +vb.toFixed(1),
-                    ir: +ir.toFixed(2),
-                    iy: +iy.toFixed(2),
-                    ib: +ib.toFixed(2),
-                    powerW,
-                  };
-                })
-              : [
-                  { time: '00:00', vr: 232.1, vy: 231.5, vb: 230.8, ir: 12.4, iy: 11.9, ib: 12.1, powerW: 7940 },
-                  { time: '04:00', vr: 233.4, vy: 232.0, vb: 231.2, ir: 12.1, iy: 11.7, ib: 11.9, powerW: 7810 },
-                  { time: '08:00', vr: 229.8, vy: 228.9, vb: 228.5, ir: 0.4,  iy: 0.3,  ib: 0.4,  powerW: 240  },
-                  { time: '12:00', vr: 228.5, vy: 227.6, vb: 227.1, ir: 0.0,  iy: 0.0,  ib: 0.0,  powerW: 0    },
-                  { time: '16:00', vr: 230.1, vy: 229.4, vb: 228.9, ir: 0.0,  iy: 0.0,  ib: 0.0,  powerW: 0    },
-                  { time: '20:00', vr: 231.8, vy: 231.2, vb: 232.0, ir: 12.6, iy: 12.0, ib: 12.2, powerW: 8080 },
-                ];
+            const chartData = [...telemetry].reverse().map((row) => {
+              const vr = Number(row.voltage_r) || 0;
+              const vy = Number(row.voltage_y) || 0;
+              const vb = Number(row.voltage_b) || 0;
+              const avln = row.voltage_avg_ln != null ? Number(row.voltage_avg_ln) : +((vr + vy + vb) / 3).toFixed(2);
+              const vry = Number(row.voltage_ry) || 0;
+              const vyb = Number(row.voltage_yb) || 0;
+              const vrb = Number(row.voltage_rb) || 0;
+              const ir = Number(row.current_r) || 0;
+              const iy = Number(row.current_y) || 0;
+              const ib = Number(row.current_b) || 0;
+              const avgi = row.current_avg != null ? Number(row.current_avg) : +((ir + iy + ib) / 3).toFixed(2);
+              const kw1 = Number(row.kw_r) || 0;
+              const kw2 = Number(row.kw_y) || 0;
+              const kw3 = Number(row.kw_b) || 0;
+              const totkw = Number(row.active_power_kw) || 0;
+              const pf1 = Number(row.pf_r) || 0;
+              const pf2 = Number(row.pf_y) || 0;
+              const pf3 = Number(row.pf_b) || 0;
+              const avgpf = Number(row.power_factor) || 0;
+              const freq = Number(row.frequency_hz) || 0;
+              const kwh1 = Number(row.kwh_r) || 0;
+              const kwh2 = Number(row.kwh_y) || 0;
+              const kwh3 = Number(row.kwh_b) || 0;
+              const totkwh = Number(row.energy_kwh) || 0;
+              const ts = row.timestamp ? new Date(row.timestamp) : new Date();
+              return {
+                time: ts.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }),
+                vr: +vr.toFixed(2),
+                vy: +vy.toFixed(2),
+                vb: +vb.toFixed(2),
+                avln: +avln.toFixed(2),
+                vry: +vry.toFixed(2),
+                vyb: +vyb.toFixed(2),
+                vrb: +vrb.toFixed(2),
+                ir: +ir.toFixed(2),
+                iy: +iy.toFixed(2),
+                ib: +ib.toFixed(2),
+                avgi: +avgi.toFixed(2),
+                kw1: +kw1.toFixed(2),
+                kw2: +kw2.toFixed(2),
+                kw3: +kw3.toFixed(2),
+                totkw: +totkw.toFixed(2),
+                pf1: +pf1.toFixed(2),
+                pf2: +pf2.toFixed(2),
+                pf3: +pf3.toFixed(2),
+                avgpf: +avgpf.toFixed(2),
+                freq: +freq.toFixed(2),
+                kwh1: +kwh1.toFixed(2),
+                kwh2: +kwh2.toFixed(2),
+                kwh3: +kwh3.toFixed(2),
+                totkwh: +totkwh.toFixed(2),
+              };
+            });
 
             return (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {/* Voltage (V) Chart */}
+                {/* Voltage (V) Chart: L-N + L-L */}
                 <div style={{ ...cardStyle }}>
                   <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <TrendingUp size={16} style={{ color: 'var(--brand)' }} /> Voltage (V) — 3-Phase Telemetry
+                    <TrendingUp size={16} style={{ color: 'var(--brand)' }} /> Voltage (V) — Phase (VR/VY/VB), AVLN &amp; Line-to-Line (VRY/VYB/VRB)
                   </div>
-                  <div style={{ width: '100%', height: 260 }}>
+                  <div style={{ width: '100%', height: 270 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={chartData}>
                         <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
@@ -1307,19 +1339,23 @@ export default function CCMSDetail() {
                         <YAxis stroke="var(--text-muted)" fontSize={11} domain={['auto', 'auto']} unit=" V" />
                         <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
                         <Legend />
-                        <Line type="monotone" dataKey="vr" name="Phase R Voltage (V)" stroke="#ef4444" strokeWidth={2} dot={false} />
-                        <Line type="monotone" dataKey="vy" name="Phase Y Voltage (V)" stroke="#f59e0b" strokeWidth={2} dot={false} />
-                        <Line type="monotone" dataKey="vb" name="Phase B Voltage (V)" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="vr" name="VR (V)" stroke="#ef4444" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="vy" name="VY (V)" stroke="#f59e0b" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="vb" name="VB (V)" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="avln" name="AVLN (V)" stroke="#0ea5e9" strokeWidth={2} strokeDasharray="4 4" dot={false} />
+                        <Line type="monotone" dataKey="vry" name="VRY (V)" stroke="#ec4899" strokeWidth={1.8} dot={false} />
+                        <Line type="monotone" dataKey="vyb" name="VYB (V)" stroke="#8b5cf6" strokeWidth={1.8} dot={false} />
+                        <Line type="monotone" dataKey="vrb" name="VRB (V)" stroke="#10b981" strokeWidth={1.8} dot={false} />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
                 </div>
 
-                {/* Current (A) & Power (W) Side-by-Side */}
+                {/* Current (A) & Power (kW) Side-by-Side */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16 }}>
                   <div style={{ ...cardStyle }}>
                     <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <Activity size={16} style={{ color: '#2563eb' }} /> Current (A) — 3-Phase Load
+                      <Activity size={16} style={{ color: '#2563eb' }} /> Current (A) — IR, IY, IB &amp; AVGI
                     </div>
                     <div style={{ width: '100%', height: 250 }}>
                       <ResponsiveContainer width="100%" height="100%">
@@ -1329,9 +1365,10 @@ export default function CCMSDetail() {
                           <YAxis stroke="var(--text-muted)" fontSize={11} unit=" A" />
                           <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
                           <Legend />
-                          <Line type="monotone" dataKey="ir" name="Phase R Current (A)" stroke="#ef4444" strokeWidth={2} dot={false} />
-                          <Line type="monotone" dataKey="iy" name="Phase Y Current (A)" stroke="#f59e0b" strokeWidth={2} dot={false} />
-                          <Line type="monotone" dataKey="ib" name="Phase B Current (A)" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="ir" name="IR (A)" stroke="#ef4444" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="iy" name="IY (A)" stroke="#f59e0b" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="ib" name="IB (A)" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                          <Line type="monotone" dataKey="avgi" name="AVGI (A)" stroke="#10b981" strokeWidth={2} strokeDasharray="4 4" dot={false} />
                         </LineChart>
                       </ResponsiveContainer>
                     </div>
@@ -1339,17 +1376,67 @@ export default function CCMSDetail() {
 
                   <div style={{ ...cardStyle }}>
                     <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <Zap size={16} style={{ color: '#10b981' }} /> Power (W) — Active Feeder Load
+                      <Zap size={16} style={{ color: '#10b981' }} /> Active Power (kW) — Phase R, Y, B &amp; Total
                     </div>
                     <div style={{ width: '100%', height: 250 }}>
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={chartData}>
                           <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
                           <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} />
-                          <YAxis stroke="var(--text-muted)" fontSize={11} unit=" W" />
+                          <YAxis stroke="var(--text-muted)" fontSize={11} unit=" kW" />
                           <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
                           <Legend />
-                          <Line type="monotone" dataKey="powerW" name="Total Active Power (W)" stroke="#10b981" strokeWidth={2.5} dot={false} />
+                          <Line type="monotone" dataKey="totkw" name="Total Power (kW)" stroke="#10b981" strokeWidth={2.5} dot={false} />
+                          <Line type="monotone" dataKey="kw1" name="Phase R (kW)" stroke="#ef4444" strokeWidth={1.8} dot={false} />
+                          <Line type="monotone" dataKey="kw2" name="Phase Y (kW)" stroke="#f59e0b" strokeWidth={1.8} dot={false} />
+                          <Line type="monotone" dataKey="kw3" name="Phase B (kW)" stroke="#3b82f6" strokeWidth={1.8} dot={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Power Factor & Frequency + Cumulative Energy Side-by-Side */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16 }}>
+                  <div style={{ ...cardStyle }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Gauge size={16} style={{ color: '#a855f7' }} /> Power Factor (Phase R/Y/B, Avg) &amp; Frequency (Hz)
+                    </div>
+                    <div style={{ width: '100%', height: 240 }}>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={chartData}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                          <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} />
+                          <YAxis yAxisId="pf" stroke="#a855f7" fontSize={11} domain={[0, 1.1]} />
+                          <YAxis yAxisId="hz" orientation="right" stroke="#0ea5e9" fontSize={11} domain={['auto', 'auto']} unit=" Hz" />
+                          <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                          <Legend />
+                          <Line yAxisId="pf" type="monotone" dataKey="avgpf" name="Avg PF" stroke="#a855f7" strokeWidth={2.5} dot={false} />
+                          <Line yAxisId="pf" type="monotone" dataKey="pf1" name="Phase R PF" stroke="#ef4444" strokeWidth={1.6} dot={false} />
+                          <Line yAxisId="pf" type="monotone" dataKey="pf2" name="Phase Y PF" stroke="#f59e0b" strokeWidth={1.6} dot={false} />
+                          <Line yAxisId="pf" type="monotone" dataKey="pf3" name="Phase B PF" stroke="#3b82f6" strokeWidth={1.6} dot={false} />
+                          <Line yAxisId="hz" type="monotone" dataKey="freq" name="Frequency (Hz)" stroke="#0ea5e9" strokeWidth={2} dot={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  <div style={{ ...cardStyle }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <BarChart3 size={16} style={{ color: '#f59e0b' }} /> Cumulative Energy (kWh) — Phase R, Y, B &amp; Total
+                    </div>
+                    <div style={{ width: '100%', height: 240 }}>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={chartData}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.6} />
+                          <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} />
+                          <YAxis stroke="var(--text-muted)" fontSize={11} unit=" kWh" />
+                          <Tooltip contentStyle={{ background: 'var(--bg-card)', borderColor: 'var(--border)', borderRadius: 8, fontSize: 12 }} />
+                          <Legend />
+                          <Line type="monotone" dataKey="totkwh" name="Total Energy (kWh)" stroke="#f59e0b" strokeWidth={2.5} dot={false} />
+                          <Line type="monotone" dataKey="kwh1" name="Phase R (kWh)" stroke="#ef4444" strokeWidth={1.8} dot={false} />
+                          <Line type="monotone" dataKey="kwh2" name="Phase Y (kWh)" stroke="#f59e0b" strokeWidth={1.8} strokeDasharray="4 4" dot={false} />
+                          <Line type="monotone" dataKey="kwh3" name="Phase B (kWh)" stroke="#3b82f6" strokeWidth={1.8} dot={false} />
                         </LineChart>
                       </ResponsiveContainer>
                     </div>
@@ -1471,20 +1558,28 @@ export default function CCMSDetail() {
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
-                  const headers = ['Timestamp (IST)', 'Voltage R (V)', 'Voltage Y (V)', 'Voltage B (V)', 'Current R (A)', 'Current Y (A)', 'Current B (A)', 'Active Power (kW)', 'Power Factor', 'Energy (kWh)', 'Frequency (Hz)', 'Source'];
+                  const headers = [
+                    'Timestamp (IST)',
+                    'VR (V)', 'VY (V)', 'VB (V)', 'AVLN (V)',
+                    'VRY (V)', 'VYB (V)', 'VRB (V)', 'AVLL (V)',
+                    'IR (A)', 'IY (A)', 'IB (A)', 'AVGI (A)',
+                    'kW R', 'kW Y', 'kW B', 'Total kW',
+                    'PF R', 'PF Y', 'PF B', 'Avg PF',
+                    'Freq (Hz)',
+                    'kWh R', 'kWh Y', 'kWh B', 'Total kWh',
+                    'Run Hours', 'Light Status',
+                  ];
                   const rows = telemetry.map((t) => [
                     `"${t.timestamp ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}"`,
-                    t.voltage_r ?? '',
-                    t.voltage_y ?? '',
-                    t.voltage_b ?? '',
-                    t.current_r ?? '',
-                    t.current_y ?? '',
-                    t.current_b ?? '',
-                    t.active_power_kw ?? '',
-                    t.power_factor ?? '',
-                    t.energy_kwh ?? '',
+                    t.voltage_r ?? '', t.voltage_y ?? '', t.voltage_b ?? '', t.voltage_avg_ln ?? '',
+                    t.voltage_ry ?? '', t.voltage_yb ?? '', t.voltage_rb ?? '', t.voltage_avg_ll ?? '',
+                    t.current_r ?? '', t.current_y ?? '', t.current_b ?? '', t.current_avg ?? '',
+                    t.kw_r ?? '', t.kw_y ?? '', t.kw_b ?? '', t.active_power_kw ?? '',
+                    t.pf_r ?? '', t.pf_y ?? '', t.pf_b ?? '', t.power_factor ?? '',
                     t.frequency_hz ?? '',
-                    t.source || 'udp',
+                    t.kwh_r ?? '', t.kwh_y ?? '', t.kwh_b ?? '', t.energy_kwh ?? '',
+                    t.run_hours ?? '',
+                    t.do0 || 'OFF',
                   ].join(','));
                   const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
                   const url = URL.createObjectURL(blob);
@@ -1518,64 +1613,84 @@ export default function CCMSDetail() {
             </div>
           )}
 
-          <div className="data-table-wrap">
-            <table className="data-table">
+          <div className="data-table-wrap" style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 0 }}>
+            <table className="data-table" style={{ fontSize: 11, fontVariantNumeric: 'tabular-nums', borderCollapse: 'collapse', width: '100%' }}>
               <thead>
                 <tr>
-                  <th>Timestamp (IST)</th>
-                  <th>Voltage R / Y / B (V)</th>
-                  <th>Current R / Y / B (A)</th>
-                  <th>Active Power (kW)</th>
-                  <th>Power Factor</th>
-                  <th>Energy (kWh)</th>
-                  <th>Frequency (Hz)</th>
-                  <th>Source</th>
+                  {[
+                    'Timestamp (IST)',
+                    'VR', 'VY', 'VB', 'AVLN',
+                    'VRY', 'VYB', 'VRB', 'AVLL',
+                    'IR', 'IY', 'IB', 'AVGI',
+                    'kW R', 'kW Y', 'kW B', 'Total kW',
+                    'PF R', 'PF Y', 'PF B', 'Avg PF',
+                    'Freq',
+                    'kWh R', 'kWh Y', 'kWh B', 'Total kWh',
+                    'Run Hr',
+                    'Light Status',
+                  ].map((h) => (
+                    <th key={h} style={{ padding: '6px 7px', fontSize: 10.5, fontWeight: 600, whiteSpace: 'nowrap', border: '1px solid var(--border)' }}>
+                      {h}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {telemetry.map((t, i) => (
-                  <tr key={t.id || i}>
-                    <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                      {t.timestamp
-                        ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
-                        : '—'}
-                    </td>
-                    <td style={{ fontSize: 12.5, fontWeight: 600, color: '#0ea5e9', whiteSpace: 'nowrap' }}>
-                      {t.voltage_r != null ? Number(t.voltage_r).toFixed(1) : '—'} / {t.voltage_y != null ? Number(t.voltage_y).toFixed(1) : '—'} / {t.voltage_b != null ? Number(t.voltage_b).toFixed(1) : '—'}
-                    </td>
-                    <td style={{ fontSize: 12.5, fontWeight: 600, color: '#10b981', whiteSpace: 'nowrap' }}>
-                      {t.current_r != null ? Number(t.current_r).toFixed(2) : '—'} / {t.current_y != null ? Number(t.current_y).toFixed(2) : '—'} / {t.current_b != null ? Number(t.current_b).toFixed(2) : '—'}
-                    </td>
-                    <td style={{ fontWeight: 700, color: '#f97316' }}>
-                      {t.active_power_kw != null ? `${Number(t.active_power_kw).toFixed(2)} kW` : '—'}
-                    </td>
-                    <td style={{ fontWeight: 600, color: '#a855f7' }}>
-                      {t.power_factor != null ? Number(t.power_factor).toFixed(2) : '—'}
-                    </td>
-                    <td style={{ fontWeight: 600, color: '#f59e0b' }}>
-                      {t.energy_kwh != null ? Number(t.energy_kwh).toFixed(2) : '—'}
-                    </td>
-                    <td className="dim">
-                      {t.frequency_hz != null ? `${Number(t.frequency_hz).toFixed(2)} Hz` : '50.00 Hz'}
-                    </td>
-                    <td>
-                      <span style={{
-                        fontSize: 10.5,
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: 999,
-                        background: 'rgba(37,99,235,0.1)',
-                        color: '#2563eb',
-                        textTransform: 'uppercase',
-                      }}>
-                        {t.source || 'udp'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                {telemetry.map((t, i) => {
+                  const fmt = (v) => (v != null ? Number(v).toFixed(2) : '—');
+                  const isRelayOn = String(t.do0 || '').toUpperCase() === 'ON';
+                  const tdStyle = { padding: '5px 7px', fontSize: 11, whiteSpace: 'nowrap', border: '1px solid var(--border)' };
+                  return (
+                    <tr key={t.id || i}>
+                      <td style={tdStyle}>
+                        {t.timestamp
+                          ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+                          : '—'}
+                      </td>
+                      <td style={{ ...tdStyle, color: '#ef4444' }}>{fmt(t.voltage_r)}</td>
+                      <td style={{ ...tdStyle, color: '#f59e0b' }}>{fmt(t.voltage_y)}</td>
+                      <td style={{ ...tdStyle, color: '#3b82f6' }}>{fmt(t.voltage_b)}</td>
+                      <td style={{ ...tdStyle, color: '#0ea5e9', fontWeight: 600 }}>{fmt(t.voltage_avg_ln)}</td>
+                      <td style={tdStyle}>{fmt(t.voltage_ry)}</td>
+                      <td style={tdStyle}>{fmt(t.voltage_yb)}</td>
+                      <td style={tdStyle}>{fmt(t.voltage_rb)}</td>
+                      <td style={{ ...tdStyle, fontWeight: 600 }}>{fmt(t.voltage_avg_ll)}</td>
+                      <td style={{ ...tdStyle, color: '#ef4444' }}>{fmt(t.current_r)}</td>
+                      <td style={{ ...tdStyle, color: '#f59e0b' }}>{fmt(t.current_y)}</td>
+                      <td style={{ ...tdStyle, color: '#3b82f6' }}>{fmt(t.current_b)}</td>
+                      <td style={{ ...tdStyle, color: '#10b981', fontWeight: 600 }}>{fmt(t.current_avg)}</td>
+                      <td style={tdStyle}>{fmt(t.kw_r)}</td>
+                      <td style={tdStyle}>{fmt(t.kw_y)}</td>
+                      <td style={tdStyle}>{fmt(t.kw_b)}</td>
+                      <td style={{ ...tdStyle, color: '#f97316', fontWeight: 600 }}>{fmt(t.active_power_kw)}</td>
+                      <td style={tdStyle}>{fmt(t.pf_r)}</td>
+                      <td style={tdStyle}>{fmt(t.pf_y)}</td>
+                      <td style={tdStyle}>{fmt(t.pf_b)}</td>
+                      <td style={{ ...tdStyle, color: '#a855f7', fontWeight: 600 }}>{fmt(t.power_factor)}</td>
+                      <td style={tdStyle}>{fmt(t.frequency_hz)}</td>
+                      <td style={tdStyle}>{fmt(t.kwh_r)}</td>
+                      <td style={tdStyle}>{fmt(t.kwh_y)}</td>
+                      <td style={tdStyle}>{fmt(t.kwh_b)}</td>
+                      <td style={{ ...tdStyle, color: '#f59e0b', fontWeight: 600 }}>{fmt(t.energy_kwh)}</td>
+                      <td style={tdStyle}>{fmt(t.run_hours)}</td>
+                      <td style={tdStyle}>
+                        <span style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          padding: '2px 7px',
+                          borderRadius: 999,
+                          background: isRelayOn ? 'rgba(16,185,129,0.14)' : 'rgba(100,116,139,0.14)',
+                          color: isRelayOn ? '#059669' : '#64748b',
+                        }}>
+                          {isRelayOn ? 'ON' : 'OFF'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {telemetry.length === 0 && (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
+                    <td colSpan={28} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)', fontSize: 12 }}>
                       No historical telemetry records available for this CCMS station.
                     </td>
                   </tr>
