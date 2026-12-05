@@ -1,14 +1,4 @@
 services:
-  mosquitto:
-    image: eclipse-mosquitto:2
-    container_name: techavo-mosquitto
-    restart: unless-stopped
-    ports:
-      - "1883:1883"
-    volumes:
-      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf
-      - mosquitto_data:/mosquitto/data
-
   postgres:
     image: postgres:16-alpine
     container_name: techavo-postgres
@@ -37,8 +27,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      mosquitto:
-        condition: service_started
     environment:
       NODE_ENV: production
       DB_HOST: postgres
@@ -50,8 +38,10 @@ services:
       HOST: 0.0.0.0
       JWT_SECRET: techavo_super_secret_jwt_key_change_in_production
       UDP_PORT: 9001
-      MQTT_BROKER_URL: mqtt://mosquitto:1883
-      MQTT_PUB_TOPIC: /ccmsRTUpub/1/#
+      MQTT_BROKER_URL: ${MQTT_BROKER_URL:-mqtt://localhost:1883}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_PUB_TOPIC: ${MQTT_PUB_TOPIC:-/ccmsRTUpub/1/#}
       FRONTEND_URL: http://localhost:5173
       TZ: Asia/Kolkata
     ports:
@@ -75,5 +65,4 @@ services:
 volumes:
   postgres_data:
   uploads_data:
-  mosquitto_data:
 

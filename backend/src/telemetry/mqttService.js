@@ -127,12 +127,18 @@ async function handleCCMSMessage(topic, rawPayload) {
 export function startMQTTClient() {
   const brokerUrl = process.env.MQTT_BROKER_URL || 'mqtt://localhost:1883';
   const pubTopic = process.env.MQTT_PUB_TOPIC || '/ccmsRTUpub/1/#';
+  const username = process.env.MQTT_USERNAME;
+  const password = process.env.MQTT_PASSWORD;
 
-  mqttClient = mqtt.connect(brokerUrl, {
+  const connectOptions = {
     clientId: `techavo-ccms-backend-${process.pid}`,
     reconnectPeriod: 5000,
     connectTimeout: 10000,
-  });
+  };
+  if (username) connectOptions.username = username;
+  if (password) connectOptions.password = password;
+
+  mqttClient = mqtt.connect(brokerUrl, connectOptions);
 
   mqttClient.on('connect', () => {
     console.log(`✅ [MQTT] Connected to broker ${brokerUrl}`);

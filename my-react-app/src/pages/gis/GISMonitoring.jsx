@@ -1,52 +1,60 @@
 import { useState, useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, CircleMarker, Marker, Popup, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, CircleMarker, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getDevices } from '../../api/device.api.js';
+import { getCCMSList } from '../../api/ccms.api.js';
 import { getCities, getZones, getWards, getStreets } from '../../api/organization.api.js';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { useNavigate } from 'react-router-dom';
 import {
   Eye, Wrench, Layers, MapPin, Globe, Building2, Route,
-  Crosshair, Zap, Compass, RefreshCw
+  Crosshair, Zap, Compass, RefreshCw, Server
 } from 'lucide-react';
 
 const FILTER_OPTIONS = ['All', 'Online', 'Offline', 'Light ON', 'Light OFF', 'Fault'];
 
 const TILE_PROVIDERS = [
   {
-    id: 'satellite',
-    name: "Satellite Eye's View",
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community',
-  },
-  {
     id: 'osm',
     name: 'Street View',
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap contributors',
   },
+  {
+    id: 'satellite',
+    name: "Satellite Eye's View",
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community',
+  },
 ];
 
 function getMarkerColor(device) {
-  if (device.health_status === 'fault') return '#ef4444';
-  if (device.connectivity_status === 'offline') return '#ef4444';
-  if (device.connectivity_status === 'warning') return '#f59e0b';
-  if (device.light_status === 'on') return '#22c55e';
-  return '#64748b';
+  if (device.health_status === 'fault' || device.connectivity_status === 'offline') return '#ef4444'; // Alert / Fault / Offline -> Red
+  if (device.health_status === 'warning' || device.connectivity_status === 'warning') return '#f59e0b'; // Warning -> Amber
+  if (device.light_status === 'on') return '#22c55e'; // Light ON -> Green
+  return '#64748b'; // Light OFF -> Slate
 }
 
-// Generate stylized pin icon for normal map mode
+const LIGHTBULB_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>`;
+const ALERT_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`;
+const CCMS_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><line x1="7" y1="7" x2="7.01" y2="7"/><line x1="7" y1="17" x2="7.01" y2="17"/><path d="M13 7h4"/><path d="M13 17h4"/></svg>`;
+
+// Generate stylized SVG pin icon for street light markers
 function createPinIcon(device, isSelected) {
   const color = getMarkerColor(device);
-  const isFault = device.health_status === 'fault' || device.connectivity_status === 'offline';
-  const iconSymbol = device.light_status === 'on' ? '💡' : (isFault ? '⚠️' : '⚡');
+  const isAlertOrWarning =
+    device.health_status === 'fault' ||
+    device.health_status === 'warning' ||
+    device.connectivity_status === 'offline' ||
+    device.connectivity_status === 'warning';
+  const iconSvg = isAlertOrWarning ? ALERT_SVG : LIGHTBULB_SVG;
   const selectedClass = isSelected ? 'selected' : '';
 
   const html = `
     <div class="normal-map-pin-wrap ${selectedClass}">
-      <div class="normal-map-pin" style="background: ${color}; border-color: ${isSelected ? '#ffffff' : color};">
-        <span>${iconSymbol}</span>
+      <div class="normal-map-pin" style="background: ${color}; border-color: ${isSelected ? '#ffffff' : color}; display:flex; align-items:center; justify-content:center;">
+        ${iconSvg}
       </div>
       <div class="normal-map-pin-point" style="border-top-color: ${color};"></div>
     </div>
@@ -58,6 +66,29 @@ function createPinIcon(device, isSelected) {
     iconSize: [28, 36],
     iconAnchor: [14, 36],
     popupAnchor: [0, -36],
+  });
+}
+
+// Distinct CCMS Feeder Panel marker icon
+function createCCMSIcon(ccms) {
+  const isOnline = ccms.connectivity_status === 'online';
+  const bg = isOnline ? '#2563eb' : '#475569';
+  const html = `
+    <div style="display:flex; flex-direction:column; align-items:center;">
+      <div style="width:32px; height:32px; border-radius:8px; background:${bg}; border:2px solid #ffffff; box-shadow:0 3px 10px rgba(0,0,0,0.35); display:flex; align-items:center; justify-content:center;">
+        ${CCMS_SVG}
+      </div>
+      <div style="margin-top:2px; padding:1px 5px; border-radius:4px; background:rgba(15,23,42,0.85); color:#ffffff; font-size:9px; font-weight:700; white-space:nowrap;">
+        ${ccms.uid || 'CCMS'}
+      </div>
+    </div>
+  `;
+  return L.divIcon({
+    className: 'leaflet-ccms-pin',
+    html,
+    iconSize: [44, 48],
+    iconAnchor: [16, 16],
+    popupAnchor: [0, -16],
   });
 }
 
@@ -79,9 +110,10 @@ function MapController({ targetCenter, targetZoom, bounds }) {
 export default function GISMonitoring() {
   const navigate = useNavigate();
   const [devices, setDevices] = useState([]);
+  const [ccmsList, setCcmsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('All');
-  const [tileLayer, setTileLayer] = useState('satellite'); // Default to Satellite Eye's View mode
+  const [tileLayer, setTileLayer] = useState('osm'); // Default to Street View mode
   const [markerStyle, setMarkerStyle] = useState('pins'); // 'pins' or 'dots'
 
   // Hierarchy State
@@ -94,6 +126,7 @@ export default function GISMonitoring() {
   const [selectedZone, setSelectedZone] = useState('');
   const [selectedWard, setSelectedWard] = useState('');
   const [selectedStreet, setSelectedStreet] = useState('');
+  const [selectedCCMS, setSelectedCCMS] = useState('');
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
 
   // Map Navigation State
@@ -127,9 +160,14 @@ export default function GISMonitoring() {
     if (!silent) setLoading(true);
     setIsSyncing(true);
     try {
-      const res = await getDevices({ limit: 500 });
+      const [res, ccmsRes] = await Promise.all([
+        getDevices({ limit: 500 }),
+        getCCMSList().catch(() => ({ data: [] })),
+      ]);
       const devList = res.data.data || [];
       setDevices(devList);
+      const cList = ccmsRes.data?.data || ccmsRes.data || [];
+      setCcmsList(Array.isArray(cList) ? cList : []);
       setLastSyncTime(new Date());
     } catch (e) {
       console.error('Failed to fetch devices', e);
@@ -180,6 +218,7 @@ export default function GISMonitoring() {
     setSelectedZone('');
     setSelectedWard('');
     setSelectedStreet('');
+    setSelectedCCMS('');
     setSelectedDeviceId('');
 
     if (!cityId) {
@@ -197,6 +236,7 @@ export default function GISMonitoring() {
     setSelectedZone(zoneId);
     setSelectedWard('');
     setSelectedStreet('');
+    setSelectedCCMS('');
     setSelectedDeviceId('');
 
     if (!zoneId) {
@@ -218,6 +258,7 @@ export default function GISMonitoring() {
     const wardId = e.target.value;
     setSelectedWard(wardId);
     setSelectedStreet('');
+    setSelectedCCMS('');
     setSelectedDeviceId('');
 
     if (!wardId) {
@@ -236,6 +277,7 @@ export default function GISMonitoring() {
   const handleStreetChange = (e) => {
     const streetId = e.target.value;
     setSelectedStreet(streetId);
+    setSelectedCCMS('');
     setSelectedDeviceId('');
 
     if (!streetId) {
@@ -248,6 +290,41 @@ export default function GISMonitoring() {
 
     const matched = devices.filter(d => String(d.street_id) === String(streetId));
     recalculateBounds(matched);
+  };
+
+  // Handle CCMS Change
+  const handleCCMSChange = (e) => {
+    const ccmsId = e.target.value;
+    setSelectedCCMS(ccmsId);
+    setSelectedDeviceId('');
+
+    if (!ccmsId) {
+      const matched = devices.filter(d => {
+        if (selectedCity && String(d.street?.ward?.zone?.city_id) !== String(selectedCity)) return false;
+        if (selectedZone && String(d.street?.ward?.zone_id) !== String(selectedZone)) return false;
+        if (selectedWard && String(d.street?.ward_id) !== String(selectedWard)) return false;
+        if (selectedStreet && String(d.street_id) !== String(selectedStreet)) return false;
+        return true;
+      });
+      recalculateBounds(matched);
+      return;
+    }
+
+    const matched = devices.filter(d => String(d.ccms_id || d.dcu?.ccms_id || '') === String(ccmsId));
+    const ccmsObj = ccmsList.find(c => String(c.id) === String(ccmsId));
+    const validMatched = matched.filter(d => d.latitude && d.longitude);
+    if (validMatched.length > 0) {
+      const latLngs = validMatched.map(d => [parseFloat(d.latitude), parseFloat(d.longitude)]);
+      if (ccmsObj && ccmsObj.latitude && ccmsObj.longitude) {
+        latLngs.push([parseFloat(ccmsObj.latitude), parseFloat(ccmsObj.longitude)]);
+      }
+      setMapTarget(null);
+      setMapBounds(latLngs);
+    } else if (ccmsObj && ccmsObj.latitude && ccmsObj.longitude) {
+      setMapBounds(null);
+      setMapTarget([parseFloat(ccmsObj.latitude), parseFloat(ccmsObj.longitude)]);
+      setMapZoom(17);
+    }
   };
 
   // Handle Single Device Select
@@ -290,6 +367,34 @@ export default function GISMonitoring() {
     }
   };
 
+  // Available CCMS options filtered by selected hierarchy (City / Zone / Ward / Street)
+  const availableCCMSOptions = useMemo(() => {
+    if (!selectedCity && !selectedZone && !selectedWard && !selectedStreet) {
+      return ccmsList;
+    }
+    const matchingCcmsIds = new Set(
+      devices
+        .filter(d => {
+          if (selectedCity && String(d.street?.ward?.zone?.city_id) !== String(selectedCity)) return false;
+          if (selectedZone && String(d.street?.ward?.zone_id) !== String(selectedZone)) return false;
+          if (selectedWard && String(d.street?.ward_id) !== String(selectedWard)) return false;
+          if (selectedStreet && String(d.street_id) !== String(selectedStreet)) return false;
+          return true;
+        })
+        .map(d => String(d.ccms_id || d.dcu?.ccms_id || ''))
+        .filter(Boolean)
+    );
+    return ccmsList.filter(c => matchingCcmsIds.has(String(c.id)));
+  }, [ccmsList, devices, selectedCity, selectedZone, selectedWard, selectedStreet]);
+
+  // Visible CCMS panels on the map
+  const visibleCCMSList = useMemo(() => {
+    return availableCCMSOptions.filter(c => {
+      if (selectedCCMS && String(c.id) !== String(selectedCCMS)) return false;
+      return true;
+    });
+  }, [availableCCMSOptions, selectedCCMS]);
+
   // Filtered devices based on all dropdowns + status pills
   const filteredDevices = useMemo(() => {
     return devices.filter(d => {
@@ -297,6 +402,7 @@ export default function GISMonitoring() {
       if (selectedZone && String(d.street?.ward?.zone_id) !== String(selectedZone)) return false;
       if (selectedWard && String(d.street?.ward_id) !== String(selectedWard)) return false;
       if (selectedStreet && String(d.street_id) !== String(selectedStreet)) return false;
+      if (selectedCCMS && String(d.ccms_id || d.dcu?.ccms_id || '') !== String(selectedCCMS)) return false;
       if (selectedDeviceId && String(d.id) !== String(selectedDeviceId)) return false;
 
       if (statusFilter === 'All') return true;
@@ -307,7 +413,7 @@ export default function GISMonitoring() {
       if (statusFilter === 'Fault') return d.health_status === 'fault';
       return true;
     }).filter(d => d.latitude && d.longitude);
-  }, [devices, selectedCity, selectedZone, selectedWard, selectedStreet, selectedDeviceId, statusFilter]);
+  }, [devices, selectedCity, selectedZone, selectedWard, selectedStreet, selectedCCMS, selectedDeviceId, statusFilter]);
 
   // Hierarchy statistics for currently filtered view
   const stats = useMemo(() => {
@@ -453,6 +559,19 @@ export default function GISMonitoring() {
           </select>
         </div>
 
+        {/* CCMS Filter */}
+        <div>
+          <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <Server size={12} color="#2563eb" /> CCMS
+          </label>
+          <select className="form-select" value={selectedCCMS} onChange={handleCCMSChange}>
+            <option value="">All CCMS</option>
+            {availableCCMSOptions.map(c => (
+              <option key={c.id} value={c.id}>{c.uid ? `${c.uid} - ${c.name}` : c.name}</option>
+            ))}
+          </select>
+        </div>
+
         {/* Direct Device Select */}
         <div>
           <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -521,6 +640,93 @@ export default function GISMonitoring() {
 
             {/* Dynamic View Controller */}
             <MapController targetCenter={mapTarget} targetZoom={mapZoom} bounds={mapBounds} />
+
+            {/* Street Feeder Lines: CCMS -> Light 1 -> Light 2 -> ... */}
+            {visibleCCMSList
+              .filter(c => c.latitude != null && c.longitude != null && !isNaN(parseFloat(c.latitude)) && !isNaN(parseFloat(c.longitude)))
+              .map(ccms => {
+                const cLat = parseFloat(ccms.latitude);
+                const cLng = parseFloat(ccms.longitude);
+                const phaseColors = { R: '#ef4444', Y: '#f59e0b', B: '#3b82f6' };
+                const ccmsDevs = filteredDevices.filter(
+                  d => String(d.ccms_id || d.dcu?.ccms_id || '') === String(ccms.id)
+                );
+                return ['R', 'Y', 'B'].map(ph => {
+                  const remaining = ccmsDevs
+                    .filter(d => (d.phase || 'R') === ph && d.latitude != null && d.longitude != null)
+                    .map(d => ({ ...d, lat: parseFloat(d.latitude), lng: parseFloat(d.longitude) }))
+                    .filter(d => !isNaN(d.lat) && !isNaN(d.lng));
+                  if (remaining.length === 0) return null;
+
+                  // Nearest-neighbor chain: CCMS -> closest device -> next closest device -> ...
+                  const positions = [[cLat, cLng]];
+                  let curLat = cLat;
+                  let curLng = cLng;
+                  while (remaining.length > 0) {
+                    let bestIdx = 0;
+                    let bestDist = Infinity;
+                    for (let i = 0; i < remaining.length; i++) {
+                      const d = Math.hypot(remaining[i].lat - curLat, remaining[i].lng - curLng);
+                      if (d < bestDist) {
+                        bestDist = d;
+                        bestIdx = i;
+                      }
+                    }
+                    const [nextDev] = remaining.splice(bestIdx, 1);
+                    positions.push([nextDev.lat, nextDev.lng]);
+                    curLat = nextDev.lat;
+                    curLng = nextDev.lng;
+                  }
+
+                  return (
+                    <Polyline
+                      key={`line-${ccms.id}-${ph}`}
+                      positions={positions}
+                      pathOptions={{
+                        color: phaseColors[ph],
+                        weight: 3,
+                        opacity: 0.85,
+                        dashArray: '6 4',
+                      }}
+                    />
+                  );
+                });
+              })}
+
+            {/* CCMS Feeder Panel Markers */}
+            {visibleCCMSList
+              .filter(c => c.latitude != null && c.longitude != null && !isNaN(parseFloat(c.latitude)) && !isNaN(parseFloat(c.longitude)))
+              .map(ccms => {
+                const cPos = [parseFloat(ccms.latitude), parseFloat(ccms.longitude)];
+                const isOnline = ccms.connectivity_status === 'online';
+                return (
+                  <Marker
+                    key={`ccms-${ccms.id}`}
+                    position={cPos}
+                    icon={createCCMSIcon(ccms)}
+                  >
+                    <Popup>
+                      <div style={{ minWidth: 210, padding: 4 }}>
+                        <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--text-primary)' }}>{ccms.name}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 8 }}>{ccms.uid} · CCMS Feeder Panel</div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 11, background: 'var(--bg-secondary)', padding: 8, borderRadius: 6, marginBottom: 10 }}>
+                          <div>Status: <strong style={{ color: isOnline ? '#22c55e' : '#ef4444' }}>{isOnline ? 'Online' : 'Offline'}</strong></div>
+                          <div>Mode: <strong>{(ccms.schedule_mode || 'manual').toUpperCase()}</strong></div>
+                          <div>Capacity: <strong>{ccms.panel_capacity_kva || '—'} kVA</strong></div>
+                          <div>Devices: <strong>{ccms.device_count ?? 0}</strong></div>
+                        </div>
+                        <button
+                          className="btn btn-primary btn-sm"
+                          onClick={() => navigate(`/ccms/${ccms.id}`)}
+                          style={{ width: '100%', justifyContent: 'center', fontSize: 11 }}
+                        >
+                          Open CCMS Dashboard
+                        </button>
+                      </div>
+                    </Popup>
+                  </Marker>
+                );
+              })}
 
             {/* Markers */}
             {filteredDevices.map(device => {
