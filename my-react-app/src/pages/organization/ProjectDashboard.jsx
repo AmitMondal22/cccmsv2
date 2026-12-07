@@ -40,7 +40,7 @@ export default function ProjectDashboard({ mode = 'project' }) {
   const [activeTab, setActiveTab] = useState('overview');
   const [faultStatusFilter, setFaultStatusFilter] = useState('all');
   const [treeExpanded, setTreeExpanded] = useState({});
-  const [treeSelection, setTreeSelection] = useState({ zoneId: null, wardId: null, streetId: null, ccmsId: null, phase: null, deviceId: null });
+  const [treeSelection, setTreeSelection] = useState({ cityId: null, zoneId: null, wardId: null, streetId: null, ccmsId: null, phase: null, deviceId: null });
   const [hierSearch, setHierSearch] = useState('');
   const [hierStatusFilter, setHierStatusFilter] = useState('all');
 
@@ -140,6 +140,7 @@ export default function ProjectDashboard({ mode = 'project' }) {
     const q = hierSearch.trim().toLowerCase();
     return devices.filter((d) => {
       if (treeSelection.deviceId && String(d.id) !== String(treeSelection.deviceId)) return false;
+      if (treeSelection.cityId && String(d.city_id) !== String(treeSelection.cityId)) return false;
       if (treeSelection.zoneId && String(d.zone_id) !== String(treeSelection.zoneId)) return false;
       if (treeSelection.wardId && String(d.ward_id) !== String(treeSelection.wardId)) return false;
       if (treeSelection.streetId && String(d.street_id) !== String(treeSelection.streetId)) return false;
@@ -150,7 +151,7 @@ export default function ProjectDashboard({ mode = 'project' }) {
       if (hierStatusFilter === 'on' && d.light_status !== 'on') return false;
       if (hierStatusFilter === 'off' && d.light_status !== 'off') return false;
       if (q) {
-        const hay = `${d.uid || ''} ${d.name || ''} ${d.zone_name || ''} ${d.ward_name || ''} ${d.street_name || ''}`.toLowerCase();
+        const hay = `${d.uid || ''} ${d.name || ''} ${d.city_name || ''} ${d.zone_name || ''} ${d.ward_name || ''} ${d.street_name || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -160,6 +161,7 @@ export default function ProjectDashboard({ mode = 'project' }) {
   const toggleTreeKey = (key) => {
     setTreeExpanded(prev => ({ ...prev, [key]: prev[key] === false ? true : (prev[key] === undefined ? false : !prev[key]) }));
   };
+  const cityTree = data?.cityTree || [];
   const hierarchyTree = data?.hierarchyTree || [];
   const filteredFaults = useMemo(() => {
     if (faultStatusFilter === 'open') {
@@ -823,9 +825,9 @@ export default function ProjectDashboard({ mode = 'project' }) {
         </>
       )}
 
-      {/* Hierarchy Tab — Simple, Clean 2-Column Tree + Devices Table */}
+      {/* Hierarchy Tab — Nested Parent→Child Tree + Devices Table */}
       {activeTab === 'hierarchy' && (() => {
-        const emptySel = { zoneId: null, wardId: null, streetId: null, ccmsId: null, phase: null, deviceId: null };
+        const emptySel = { cityId: null, zoneId: null, wardId: null, streetId: null, ccmsId: null, phase: null, deviceId: null };
         const hasSelection = Object.values(treeSelection).some(Boolean);
         const phaseMeta = [
           { key: 'R', label: 'Phase R', dot: '#ef4444' },
@@ -845,14 +847,18 @@ export default function ProjectDashboard({ mode = 'project' }) {
                   ? `${wards.find(w => String(w.id) === String(treeSelection.wardId))?.name || 'Ward'} (${filteredHierarchyDevices.length})`
                   : treeSelection.zoneId
                     ? `${zones.find(z => String(z.id) === String(treeSelection.zoneId))?.name || 'Zone'} (${filteredHierarchyDevices.length})`
-                    : `All Devices (${filteredHierarchyDevices.length})`;
+                    : treeSelection.cityId
+                      ? `${cityTree.find(c => String(c.id) === String(treeSelection.cityId))?.name || 'City'} (${filteredHierarchyDevices.length})`
+                      : `All Devices (${filteredHierarchyDevices.length})`;
 
-        const navRowStyle = (active) => ({
+        const navRowStyle = (active, indent = 0) => ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '7px 10px',
-          borderRadius: 8,
+          gap: 6,
+          padding: '6px 8px',
+          paddingLeft: `${8 + indent}px`,
+          borderRadius: 7,
           cursor: 'pointer',
           fontSize: 12.5,
           fontWeight: active ? 700 : 500,
@@ -860,125 +866,238 @@ export default function ProjectDashboard({ mode = 'project' }) {
           color: active ? '#2563eb' : 'var(--text-primary)',
         });
 
-        return (
-          <div style={{ display: 'grid', gridTemplateColumns: '260px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
-            {/* Left: Simple Hierarchy Sidebar */}
-            <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
-                <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)' }}>Hierarchy</span>
-                <Layers size={14} color="var(--text-muted)" />
-              </div>
+        const labelStyle = {
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          minWidth: 0,
+          flex: 1,
+        };
+        const textEllipsis = {
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        };
+        const countStyle = { fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 };
 
-              {/* All Devices Root */}
-              <div onClick={() => setTreeSelection(emptySel)} style={navRowStyle(!hasSelection)}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <Cpu size={14} color={!hasSelection ? '#2563eb' : 'var(--text-muted)'} />
-                  All Devices
+        const countWardDevs = (w) => (w.streets || []).reduce((s, st) => s + (st.devices?.length || 0), 0);
+        const countZoneDevs = (z) => (z.wards || []).reduce((s, w) => s + countWardDevs(w), 0);
+        const countCityDevs = (c) => (c.zones || []).reduce((s, z) => s + countZoneDevs(z), 0);
+
+        const renderChevron = (key, isOpen) => (
+          <span
+            onClick={(e) => { e.stopPropagation(); toggleTreeKey(key); }}
+            style={{ display: 'inline-flex', color: 'var(--text-muted)', flexShrink: 0 }}
+          >
+            {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </span>
+        );
+
+        const renderDeviceRows = (devList, indent) =>
+          (devList || []).map((d) => {
+            const isSel = String(treeSelection.deviceId) === String(d.id);
+            const dotColor = d.connectivity_status === 'online' ? '#10b981' : '#94a3b8';
+            return (
+              <div
+                key={`dev-${d.id}`}
+                onClick={() => setTreeSelection({ ...emptySel, deviceId: d.id })}
+                style={{ ...navRowStyle(isSel, indent), fontSize: 12, paddingTop: 4, paddingBottom: 4 }}
+                title={`${d.uid} · ${d.name}`}
+              >
+                <span style={labelStyle}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
+                  <span style={textEllipsis}>{d.uid}</span>
                 </span>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{devices.length}</span>
+                <span style={{ fontSize: 10.5, color: 'var(--text-muted)', flexShrink: 0 }}>
+                  Ph {d.phase || 'R'}
+                </span>
               </div>
+            );
+          });
 
-              {/* CCMS & Phase R/Y/B */}
-              {ccmsList.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', padding: '0 6px' }}>
-                    CCMS &amp; Phases
-                  </div>
-                  {ccmsList.map((c) => {
-                    const cKey = `ccms-${c.id}`;
-                    const isOpen = treeExpanded[cKey] !== false;
-                    const cDevs = devices.filter(d => String(d.ccms_id) === String(c.id));
-                    const isSel = treeSelection.ccmsId === String(c.id) && !treeSelection.phase;
+        const renderCcmsNode = (c, indent) => {
+          const cKey = `ccms-${c.id}`;
+          const isOpen = treeExpanded[cKey] === true;
+          const cDevs = devices.filter(d => String(d.ccms_id) === String(c.id));
+          const isSel = String(treeSelection.ccmsId) === String(c.id) && !treeSelection.phase;
+          return (
+            <div key={cKey}>
+              <div onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(c.id) })} style={navRowStyle(isSel, indent)}>
+                <span style={labelStyle}>
+                  {renderChevron(cKey, isOpen)}
+                  <Server size={13} color="#2563eb" style={{ flexShrink: 0 }} />
+                  <span style={textEllipsis}>{c.uid}</span>
+                </span>
+                <span style={countStyle}>{cDevs.length}</span>
+              </div>
+              {isOpen && (
+                <div>
+                  {phaseMeta.map((pm) => {
+                    const phKey = `${cKey}-ph-${pm.key}`;
+                    const phOpen = treeExpanded[phKey] === true;
+                    const phDevs = cDevs.filter(d => (d.phase || 'R') === pm.key);
+                    const isPhSel = String(treeSelection.ccmsId) === String(c.id) && treeSelection.phase === pm.key;
                     return (
-                      <div key={cKey}>
-                        <div onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(c.id) })} style={navRowStyle(isSel)}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <span onClick={(e) => { e.stopPropagation(); toggleTreeKey(cKey); }} style={{ display: 'inline-flex', color: 'var(--text-muted)' }}>
-                              {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                            </span>
-                            <Server size={13} color="#2563eb" />
-                            <span>{c.uid}</span>
+                      <div key={phKey}>
+                        <div
+                          onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(c.id), phase: pm.key })}
+                          style={{ ...navRowStyle(isPhSel, indent + 14), fontSize: 12, paddingTop: 4, paddingBottom: 4 }}
+                        >
+                          <span style={labelStyle}>
+                            {phDevs.length > 0 ? renderChevron(phKey, phOpen) : <span style={{ width: 13 }} />}
+                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: pm.dot, flexShrink: 0 }} />
+                            <span style={textEllipsis}>{pm.label}</span>
                           </span>
-                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{cDevs.length}</span>
+                          <span style={countStyle}>{phDevs.length}</span>
                         </div>
-                        {isOpen && (
-                          <div style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
-                            {phaseMeta.map((pm) => {
-                              const phDevs = cDevs.filter(d => (d.phase || 'R') === pm.key);
-                              const isPhSel = treeSelection.ccmsId === String(c.id) && treeSelection.phase === pm.key;
-                              return (
-                                <div
-                                  key={pm.key}
-                                  onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(c.id), phase: pm.key })}
-                                  style={{ ...navRowStyle(isPhSel), padding: '5px 8px', fontSize: 12 }}
-                                >
-                                  <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: pm.dot }} />
-                                    {pm.label}
-                                  </span>
-                                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{phDevs.length}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
+                        {phOpen && renderDeviceRows(phDevs, indent + 28)}
                       </div>
                     );
                   })}
                 </div>
               )}
+            </div>
+          );
+        };
 
-              {/* Zones / Wards / Streets (Flat & Clean) */}
-              {!isWard && !isStreet && zones.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', padding: '0 6px' }}>
-                    Zones
-                  </div>
-                  {zones.map((z) => (
-                    <div key={z.id} onClick={() => setTreeSelection({ ...emptySel, zoneId: z.id })} style={navRowStyle(String(treeSelection.zoneId) === String(z.id))}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                        <Building2 size={13} color="#a855f7" />
-                        {z.name}
-                      </span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{z.totalDevices}</span>
-                    </div>
-                  ))}
+        const renderStreetNode = (s, indent) => {
+          const sKey = `street-${s.id}`;
+          const isOpen = treeExpanded[sKey] !== false;
+          const sDevs = s.devices || [];
+          const isSel = String(treeSelection.streetId) === String(s.id);
+          return (
+            <div key={sKey}>
+              <div onClick={() => setTreeSelection({ ...emptySel, streetId: s.id })} style={navRowStyle(isSel, indent)}>
+                <span style={labelStyle}>
+                  {sDevs.length > 0 ? renderChevron(sKey, isOpen) : <span style={{ width: 13 }} />}
+                  <Route size={13} color="#10b981" style={{ flexShrink: 0 }} />
+                  <span style={textEllipsis}>{s.name}</span>
+                </span>
+                <span style={countStyle}>{sDevs.length}</span>
+              </div>
+              {isOpen && renderDeviceRows(sDevs, indent + 14)}
+            </div>
+          );
+        };
+
+        const renderWardNode = (w, indent) => {
+          const wKey = `ward-${w.id}`;
+          const isOpen = treeExpanded[wKey] !== false;
+          const wCount = countWardDevs(w);
+          const isSel = String(treeSelection.wardId) === String(w.id);
+          const hasChildren = (w.ccmsUnits?.length || 0) > 0 || (w.streets?.length || 0) > 0;
+          return (
+            <div key={wKey}>
+              <div onClick={() => setTreeSelection({ ...emptySel, wardId: w.id })} style={navRowStyle(isSel, indent)}>
+                <span style={labelStyle}>
+                  {hasChildren ? renderChevron(wKey, isOpen) : <span style={{ width: 13 }} />}
+                  <MapPin size={13} color="#f59e0b" style={{ flexShrink: 0 }} />
+                  <span style={textEllipsis}>{w.name}</span>
+                </span>
+                <span style={countStyle}>{wCount}</span>
+              </div>
+              {isOpen && (
+                <div>
+                  {(w.ccmsUnits || []).map((c) => renderCcmsNode(c, indent + 14))}
+                  {(w.streets || []).map((s) => renderStreetNode(s, indent + 14))}
                 </div>
               )}
+            </div>
+          );
+        };
 
-              {!isStreet && wards.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', padding: '0 6px' }}>
-                    Wards
-                  </div>
-                  {wards.map((w) => (
-                    <div key={w.id} onClick={() => setTreeSelection({ ...emptySel, wardId: w.id })} style={navRowStyle(String(treeSelection.wardId) === String(w.id))}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                        <MapPin size={13} color="#f59e0b" />
-                        {w.name}
-                      </span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{w.totalDevices}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+        const renderZoneNode = (z, indent) => {
+          const zKey = `zone-${z.id}`;
+          const isOpen = treeExpanded[zKey] !== false;
+          const zCount = countZoneDevs(z);
+          const isSel = String(treeSelection.zoneId) === String(z.id);
+          return (
+            <div key={zKey}>
+              <div onClick={() => setTreeSelection({ ...emptySel, zoneId: z.id })} style={navRowStyle(isSel, indent)}>
+                <span style={labelStyle}>
+                  {(z.wards?.length || 0) > 0 ? renderChevron(zKey, isOpen) : <span style={{ width: 13 }} />}
+                  <Building2 size={13} color="#a855f7" style={{ flexShrink: 0 }} />
+                  <span style={textEllipsis}>{z.name}</span>
+                </span>
+                <span style={countStyle}>{zCount}</span>
+              </div>
+              {isOpen && (z.wards || []).map((w) => renderWardNode(w, indent + 14))}
+            </div>
+          );
+        };
 
-              {streets.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', padding: '0 6px' }}>
-                    Streets
-                  </div>
-                  {streets.map((s) => (
-                    <div key={s.id} onClick={() => setTreeSelection({ ...emptySel, streetId: s.id })} style={navRowStyle(String(treeSelection.streetId) === String(s.id))}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                        <Route size={13} color="#10b981" />
-                        {s.name}
-                      </span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.totalDevices}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+        const renderCityNode = (c, indent) => {
+          const cKey = `city-${c.id}`;
+          const isOpen = treeExpanded[cKey] !== false;
+          const cCount = countCityDevs(c);
+          const isSel = String(treeSelection.cityId) === String(c.id);
+          return (
+            <div key={cKey}>
+              <div onClick={() => setTreeSelection({ ...emptySel, cityId: c.id })} style={navRowStyle(isSel, indent)}>
+                <span style={labelStyle}>
+                  {(c.zones?.length || 0) > 0 ? renderChevron(cKey, isOpen) : <span style={{ width: 13 }} />}
+                  <Globe size={13} color="#0ea5e9" style={{ flexShrink: 0 }} />
+                  <span style={textEllipsis}>{c.name}</span>
+                </span>
+                <span style={countStyle}>{cCount}</span>
+              </div>
+              {isOpen && (c.zones || []).map((z) => renderZoneNode(z, indent + 14))}
+            </div>
+          );
+        };
+
+        const renderRootBranch = () => {
+          if (isStreet) {
+            const streetDevs = hierarchyTree[0]?.wards?.[0]?.streets?.[0]?.devices || devices;
+            return (
+              <>
+                {ccmsList.map((c) => renderCcmsNode(c, 0))}
+                {renderDeviceRows(streetDevs, 0)}
+              </>
+            );
+          }
+          if (isWard) {
+            const w = hierarchyTree[0]?.wards?.[0];
+            if (!w) return null;
+            return (
+              <>
+                {(w.ccmsUnits || []).map((c) => renderCcmsNode(c, 0))}
+                {(w.streets || []).map((s) => renderStreetNode(s, 0))}
+              </>
+            );
+          }
+          if (isZone) {
+            return (hierarchyTree[0]?.wards || []).map((w) => renderWardNode(w, 0));
+          }
+          if (isCity) {
+            return hierarchyTree.map((z) => renderZoneNode(z, 0));
+          }
+          // Project level: City -> Zone -> Ward -> Street & CCMS -> Device
+          if (cityTree.length > 0) {
+            return cityTree.map((c) => renderCityNode(c, 0));
+          }
+          return hierarchyTree.map((z) => renderZoneNode(z, 0));
+        };
+
+        return (
+          <div style={{ display: 'grid', gridTemplateColumns: '290px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+            {/* Left: Nested Hierarchy Sidebar */}
+            <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '72vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px 4px', borderBottom: '1px solid var(--border-color)' }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)' }}>Hierarchy</span>
+                <Layers size={14} color="var(--text-muted)" />
+              </div>
+
+              {/* All Devices Root */}
+              <div onClick={() => setTreeSelection(emptySel)} style={navRowStyle(!hasSelection, 0)}>
+                <span style={labelStyle}>
+                  <Cpu size={14} color={!hasSelection ? '#2563eb' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+                  <span style={textEllipsis}>All Devices</span>
+                </span>
+                <span style={countStyle}>{devices.length}</span>
+              </div>
+
+              {renderRootBranch()}
             </div>
 
             {/* Right: Devices Table */}
@@ -1052,7 +1171,7 @@ export default function ProjectDashboard({ mode = 'project' }) {
                           </td>
                           <td>{d.name}</td>
                           <td className="dim" style={{ fontSize: 11.5 }}>
-                            {[d.zone_name, d.ward_name, d.street_name].filter(Boolean).join(' › ') || '—'}
+                            {[d.city_name, d.zone_name, d.ward_name, d.street_name].filter(Boolean).join(' › ') || '—'}
                           </td>
                           <td style={{ color: phColor, fontWeight: 700 }}>Phase {ph}</td>
                           <td>

@@ -49,7 +49,7 @@ export default async function organizationRoutes(fastify, opts) {
     ],
   };
 
-  async function buildHierarchyDashboard({ zones, from, to }) {
+  async function buildHierarchyDashboard({ cities = [], zones, from, to }) {
     const wards = zones.flatMap(z => z.wards || []);
     const streets = wards.flatMap(w => w.streets || []);
     const allDevices = streets.flatMap(s => s.devices || []).filter(d => d.status === 'active');
@@ -167,12 +167,25 @@ export default async function organizationRoutes(fastify, opts) {
       })
     );
 
+    const zoneToCityMap = new Map();
+    for (const c of cities) {
+      for (const z of (c.zones || [])) {
+        zoneToCityMap.set(String(z.id), {
+          city_id: c.id || null,
+          city_name: c.name || null,
+        });
+      }
+    }
+
     const deviceLocMap = new Map();
     for (const z of zones) {
+      const cityInfo = zoneToCityMap.get(String(z.id)) || {};
       for (const w of (z.wards || [])) {
         for (const s of (w.streets || [])) {
           for (const d of (s.devices || [])) {
             deviceLocMap.set(String(d.id), {
+              city_id: cityInfo.city_id || null,
+              city_name: cityInfo.city_name || null,
               zone_id: z.id || null,
               zone_name: z.name || null,
               ward_id: w.id || null,
@@ -198,6 +211,8 @@ export default async function organizationRoutes(fastify, opts) {
         name: d.name,
         ccms_id: d.ccms_id || null,
         phase: d.phase || 'R',
+        city_id: loc.city_id || null,
+        city_name: loc.city_name || null,
         zone_id: loc.zone_id,
         zone_name: loc.zone_name,
         ward_id: loc.ward_id,
@@ -294,7 +309,7 @@ export default async function organizationRoutes(fastify, opts) {
       return { id: street.id, name: street.name, code: street.code, ...summarizeDevices(sDevices) };
     });
 
-    const hierarchyTree = zones.map((zone) => ({
+    const mapZones = (zoneList) => (zoneList || []).map((zone) => ({
       id: zone.id || null,
       name: zone.name || 'Zone',
       wards: (zone.wards || []).map((ward) => ({
@@ -325,6 +340,13 @@ export default async function organizationRoutes(fastify, opts) {
       })),
     }));
 
+    const hierarchyTree = mapZones(zones);
+    const cityTree = (cities || []).map((city) => ({
+      id: city.id || null,
+      name: city.name || 'City',
+      zones: mapZones(city.zones || []),
+    }));
+
     return {
       counts: {
         zonesCount: zones.length,
@@ -352,6 +374,7 @@ export default async function organizationRoutes(fastify, opts) {
       wards: wardSummary,
       streets: streetSummary,
       devices: deviceSummary,
+      cityTree,
       hierarchyTree,
       ccmsList,
       ccmsComparison,
@@ -374,7 +397,7 @@ export default async function organizationRoutes(fastify, opts) {
 
     const cities = project.cities || [];
     const zones = cities.flatMap(c => c.zones || []);
-    const dash = await buildHierarchyDashboard({ zones, from: req.query.from, to: req.query.to });
+    const dash = await buildHierarchyDashboard({ cities, zones, from: req.query.from, to: req.query.to });
 
     return {
       project: {
