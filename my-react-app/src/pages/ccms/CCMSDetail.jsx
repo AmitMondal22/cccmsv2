@@ -2188,16 +2188,6 @@ export default function CCMSDetail() {
                       />
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <label className="form-label">Meter Serial Number</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={form.meter_serial || ''}
-                        onChange={(e) => setForm({ ...form, meter_serial: e.target.value })}
-                        placeholder="e.g. MTR-88219"
-                      />
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <label className="form-label">Panel Capacity (kVA)</label>
                       <input
                         type="number"
@@ -2417,15 +2407,6 @@ export default function CCMSDetail() {
                 className="form-input"
                 value={form.panel_capacity_kva || ''}
                 onChange={(e) => setForm({ ...form, panel_capacity_kva: e.target.value })}
-              />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label className="form-label">Meter Serial Number</label>
-              <input
-                type="text"
-                className="form-input"
-                value={form.meter_serial || ''}
-                onChange={(e) => setForm({ ...form, meter_serial: e.target.value })}
               />
             </div>
 

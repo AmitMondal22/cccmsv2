@@ -22,5 +22,6 @@ export const updateWard = (id, data) => client.put(`/org/wards/${id}`, data);
 
 export const getStreets = (params) => client.get('/org/streets', { params });
 export const getStreetDashboard = (id, params) => client.get(`/org/streets/${id}/dashboard`, { params });
+export const getHierarchyHistory = (scopeType, id, params) => client.get(`/org/${scopeType}/${id}/history`, { params });
 export const createStreet = (data) => client.post('/org/streets', data);
 export const updateStreet = (id, data) => client.put(`/org/streets/${id}`, data);

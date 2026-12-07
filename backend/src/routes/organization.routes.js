@@ -570,4 +570,106 @@ export default async function organizationRoutes(fastify, opts) {
     if (!s) return reply.status(404).send({ error: 'Not found' });
     await s.update(req.body); return s;
   });
+
+  // ── Shared Hierarchy History (CCMS + Device last 200 / From-To) ─
+  fastify.get('/:scopeType/:id/history', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const { scopeType, id } = req.params;
+    const { from, to, limit = 200 } = req.query;
+    const rowLimit = Math.min(parseInt(limit, 10) || 200, 200);
+
+    let zones = [];
+    if (scopeType === 'projects') {
+      const p = await Project.findByPk(id, { include: [{ model: City, as: 'cities', include: [ZONE_TREE_INCLUDE] }] });
+      if (!p) return reply.status(404).send({ error: 'Project not found' });
+      zones = (p.cities || []).flatMap(c => c.zones || []);
+    } else if (scopeType === 'cities') {
+      const c = await City.findByPk(id, { include: [ZONE_TREE_INCLUDE] });
+      if (!c) return reply.status(404).send({ error: 'City not found' });
+      zones = c.zones || [];
+    } else if (scopeType === 'zones') {
+      const z = await Zone.findByPk(id, { include: [...ZONE_TREE_INCLUDE.include] });
+      if (!z) return reply.status(404).send({ error: 'Zone not found' });
+      zones = [z];
+    } else if (scopeType === 'wards') {
+      const w = await Ward.findByPk(id, { include: [{ model: Zone, as: 'zone' }, ...ZONE_TREE_INCLUDE.include[0].include] });
+      if (!w) return reply.status(404).send({ error: 'Ward not found' });
+      zones = [{ id: w.zone?.id, name: w.zone?.name || '', wards: [w] }];
+    } else if (scopeType === 'streets') {
+      const st = await Street.findByPk(id, {
+        include: [
+          { model: Ward, as: 'ward', include: [{ model: Zone, as: 'zone' }, { model: CCMS, as: 'ccmsUnits' }] },
+          { model: Device, as: 'devices' },
+        ],
+      });
+      if (!st) return reply.status(404).send({ error: 'Street not found' });
+      const stCcmsIds = new Set((st.devices || []).map(d => String(d.ccms_id)).filter(Boolean));
+      const stCcms = (st.ward?.ccmsUnits || []).filter(c => stCcmsIds.size === 0 || stCcmsIds.has(String(c.id)));
+      zones = [{
+        id: st.ward?.zone?.id,
+        name: st.ward?.zone?.name || '',
+        wards: [{ id: st.ward?.id, name: st.ward?.name || '', ccmsUnits: stCcms, streets: [st] }],
+      }];
+    } else {
+      return reply.status(400).send({ error: 'Invalid scopeType' });
+    }
+
+    const ccmsMeta = new Map();
+    const devMeta = new Map();
+    for (const z of zones) {
+      for (const w of (z.wards || [])) {
+        const wardLoc = [z.name, w.name].filter(Boolean).join(' › ');
+        for (const c of (w.ccmsUnits || [])) {
+          ccmsMeta.set(String(c.id), { uid: c.uid, name: c.name, location: wardLoc || '—' });
+        }
+        for (const s of (w.streets || [])) {
+          const streetLoc = [z.name, w.name, s.name].filter(Boolean).join(' › ');
+          for (const d of (s.devices || [])) {
+            if (d.status === 'active') {
+              devMeta.set(String(d.id), { uid: d.uid, name: d.name, location: streetLoc || '—' });
+            }
+          }
+        }
+      }
+    }
+
+    const ccmsIds = Array.from(ccmsMeta.keys()).map(Number);
+    const deviceIds = Array.from(devMeta.keys()).map(Number);
+
+    const fromDate = from ? new Date(from.includes('T') ? from : `${from}T00:00:00+05:30`) : null;
+    const toDate = to ? new Date(to.includes('T') ? to : `${to}T23:59:59.999+05:30`) : null;
+
+    const ccmsWhere = ccmsIds.length > 0 ? { ccms_id: ccmsIds } : null;
+    if (ccmsWhere && (fromDate || toDate)) {
+      ccmsWhere.timestamp = {};
+      if (fromDate) ccmsWhere.timestamp[Op.gte] = fromDate;
+      if (toDate) ccmsWhere.timestamp[Op.lte] = toDate;
+    }
+
+    const devWhere = deviceIds.length > 0 ? { device_id: deviceIds } : null;
+    if (devWhere && (fromDate || toDate)) {
+      devWhere.server_timestamp = {};
+      if (fromDate) devWhere.server_timestamp[Op.gte] = fromDate;
+      if (toDate) devWhere.server_timestamp[Op.lte] = toDate;
+    }
+
+    const [ccmsRows, devRows] = await Promise.all([
+      ccmsWhere
+        ? CcmsTelemetry.findAll({ where: ccmsWhere, order: [['timestamp', 'DESC']], limit: rowLimit, raw: true })
+        : [],
+      devWhere
+        ? Telemetry.findAll({ where: devWhere, order: [['server_timestamp', 'DESC']], limit: rowLimit, raw: true })
+        : [],
+    ]);
+
+    return {
+      ccmsHistory: ccmsRows.map(r => {
+        const meta = ccmsMeta.get(String(r.ccms_id)) || {};
+        return { ...r, ccms_uid: meta.uid || `CCMS#${r.ccms_id}`, ccms_name: meta.name || '', location: meta.location || '—' };
+      }),
+      deviceHistory: devRows.map(r => {
+        const meta = devMeta.get(String(r.device_id)) || {};
+        return { ...r, device_uid: meta.uid || r.uid || `DEV#${r.device_id}`, device_name: meta.name || '', location: meta.location || '—' };
+      }),
+    };
+  });
 }

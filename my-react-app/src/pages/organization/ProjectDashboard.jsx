@@ -4,9 +4,10 @@ import {
   ArrowLeft, Cpu, Zap, PowerOff, Wifi, WifiOff, AlertTriangle,
   Wrench, Battery, Clock, RefreshCw, Server, Activity, Gauge,
   FolderKanban, ArrowRight, CheckCircle2, Globe, Building2, MapPin, Route, Layers,
-  ChevronDown, ChevronRight, Search, ExternalLink,
+  ChevronDown, ChevronRight, Search, ExternalLink, History, Download, Printer, FileText,
 } from 'lucide-react';
-import { getProjectDashboard, getCityDashboard, getZoneDashboard, getWardDashboard, getStreetDashboard } from '../../api/organization.api.js';
+import { getProjectDashboard, getCityDashboard, getZoneDashboard, getWardDashboard, getStreetDashboard, getHierarchyHistory } from '../../api/organization.api.js';
+import { exportReportCSV, printOrExportPDFReport } from '../../utils/reportExport.js';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell,
@@ -42,6 +43,38 @@ export default function ProjectDashboard({ mode = 'project' }) {
   const [treeSelection, setTreeSelection] = useState({ zoneId: null, wardId: null, streetId: null, ccmsId: null, phase: null, deviceId: null });
   const [hierSearch, setHierSearch] = useState('');
   const [hierStatusFilter, setHierStatusFilter] = useState('all');
+
+  // History Tab State (CCMS + Device last 200 / From-To)
+  const [historySubTab, setHistorySubTab] = useState('ccms'); // 'ccms' | 'device'
+  const [histFrom, setHistFrom] = useState('');
+  const [histTo, setHistTo] = useState('');
+  const [histLoading, setHistLoading] = useState(false);
+  const [historyData, setHistoryData] = useState({ ccmsHistory: [], deviceHistory: [] });
+
+  const scopeType = isStreet ? 'streets' : isWard ? 'wards' : isZone ? 'zones' : isCity ? 'cities' : 'projects';
+
+  const fetchHistory = useCallback(async (f = histFrom, t = histTo) => {
+    setHistLoading(true);
+    try {
+      const params = { limit: 200 };
+      if (f) params.from = f;
+      if (t) params.to = t;
+      const res = await getHierarchyHistory(scopeType, id, params);
+      setHistoryData({
+        ccmsHistory: res.data?.ccmsHistory || [],
+        deviceHistory: res.data?.deviceHistory || [],
+      });
+    } catch {
+      setHistoryData({ ccmsHistory: [], deviceHistory: [] });
+    }
+    setHistLoading(false);
+  }, [scopeType, id, histFrom, histTo]);
+
+  useEffect(() => {
+    if (activeTab === 'history') {
+      fetchHistory(histFrom, histTo);
+    }
+  }, [activeTab]);
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -381,7 +414,7 @@ export default function ProjectDashboard({ mode = 'project' }) {
         </button>
       </div>
 
-      {/* Dashboard Tabs: Overview / Hierarchy / Faults */}
+      {/* Dashboard Tabs: Overview / Hierarchy / History / Faults */}
       <div className="tabs" style={{ marginBottom: 16 }}>
         <button
           type="button"
@@ -397,6 +430,14 @@ export default function ProjectDashboard({ mode = 'project' }) {
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
         >
           <Layers size={14} /> Hierarchy ({devices.length} Devices)
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+          onClick={() => setActiveTab('history')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        >
+          <History size={14} /> History
         </button>
         <button
           type="button"
@@ -1156,6 +1197,206 @@ export default function ProjectDashboard({ mode = 'project' }) {
                 </table>
               </div>
             </div>
+          </div>
+        );
+      })()}
+
+      {/* History Tab — CCMS & Device History (Last 200 + From/To Date + Export with ID & Location) */}
+      {activeTab === 'history' && (() => {
+        const isCcmsHist = historySubTab === 'ccms';
+        const rows = isCcmsHist ? historyData.ccmsHistory : historyData.deviceHistory;
+
+        const ccmsHistColumns = [
+          {
+            key: 'timestamp',
+            label: 'Timestamp (IST)',
+            render: r => new Date(r.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+            exportValue: r => new Date(r.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+          },
+          { key: 'ccms_id', label: 'CCMS ID' },
+          { key: 'ccms_uid', label: 'CCMS UID', render: r => <strong>{r.ccms_uid}</strong> },
+          { key: 'location', label: 'Location', dim: true },
+          { key: 'voltage_avg_ln', label: 'Avg V', render: r => `${Number(r.voltage_avg_ln || 0).toFixed(1)} V`, exportValue: r => Number(r.voltage_avg_ln || 0).toFixed(1) },
+          { key: 'current_avg', label: 'Avg I', render: r => `${Number(r.current_avg || 0).toFixed(2)} A`, exportValue: r => Number(r.current_avg || 0).toFixed(2) },
+          { key: 'active_power_kw', label: 'Total kW', render: r => <strong style={{ color: '#f97316' }}>{Number(r.active_power_kw || 0).toFixed(2)}</strong>, exportValue: r => Number(r.active_power_kw || 0).toFixed(2) },
+          { key: 'energy_kwh', label: 'Total kWh', render: r => <strong style={{ color: '#10b981' }}>{Number(r.energy_kwh || 0).toFixed(2)}</strong>, exportValue: r => Number(r.energy_kwh || 0).toFixed(2) },
+          { key: 'power_factor', label: 'PF', render: r => Number(r.power_factor || 0).toFixed(2), exportValue: r => Number(r.power_factor || 0).toFixed(2) },
+          { key: 'frequency_hz', label: 'Freq (Hz)', render: r => Number(r.frequency_hz || 0).toFixed(1), exportValue: r => Number(r.frequency_hz || 0).toFixed(1) },
+          { key: 'run_hours', label: 'Burn Hrs', render: r => `${Number(r.run_hours || 0).toFixed(1)} h`, exportValue: r => Number(r.run_hours || 0).toFixed(1) },
+          {
+            key: 'do0',
+            label: 'Light',
+            render: r => {
+              const on = String(r.do0 || '').toUpperCase() === 'ON' || r.do0 === '1';
+              return <span className={`badge badge-${on ? 'on' : 'off'}`}>{on ? 'ON' : 'OFF'}</span>;
+            },
+            exportValue: r => (String(r.do0 || '').toUpperCase() === 'ON' || r.do0 === '1' ? 'ON' : 'OFF'),
+          },
+        ];
+
+        const devHistColumns = [
+          {
+            key: 'server_timestamp',
+            label: 'Timestamp (IST)',
+            render: r => new Date(r.server_timestamp || r.packet_timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+            exportValue: r => new Date(r.server_timestamp || r.packet_timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+          },
+          { key: 'device_id', label: 'Device ID' },
+          { key: 'device_uid', label: 'Device UID', render: r => <strong>{r.device_uid}</strong> },
+          { key: 'device_name', label: 'Device Name' },
+          { key: 'location', label: 'Location', dim: true },
+          { key: 'voltage', label: 'Voltage (V)', render: r => `${Number(r.voltage || 0).toFixed(1)} V`, exportValue: r => Number(r.voltage || 0).toFixed(1) },
+          { key: 'current', label: 'Current (A)', render: r => `${Number(r.current || 0).toFixed(3)} A`, exportValue: r => Number(r.current || 0).toFixed(3) },
+          { key: 'real_power', label: 'Power (W)', render: r => `${Number(r.real_power || 0).toFixed(1)} W`, exportValue: r => Number(r.real_power || 0).toFixed(1) },
+          { key: 'kwh', label: 'Energy (kWh)', render: r => <strong style={{ color: '#10b981' }}>{Number(r.kwh || 0).toFixed(3)}</strong>, exportValue: r => Number(r.kwh || 0).toFixed(3) },
+          { key: 'run_hours', label: 'Burn Hrs', render: r => `${Number(r.run_hours || 0).toFixed(1)} h`, exportValue: r => Number(r.run_hours || 0).toFixed(1) },
+          {
+            key: 'light_status',
+            label: 'Light',
+            render: r => <span className={`badge badge-${r.light_status ? 'on' : 'off'}`}>{r.light_status ? 'ON' : 'OFF'}</span>,
+            exportValue: r => (r.light_status ? 'ON' : 'OFF'),
+          },
+          {
+            key: 'fault',
+            label: 'Fault',
+            render: r => <span className={`badge ${r.fault ? 'badge-fault' : 'badge-online'}`}>{r.fault ? 'FAULT' : 'OK'}</span>,
+            exportValue: r => (r.fault ? 'FAULT' : 'OK'),
+          },
+        ];
+
+        const activeCols = isCcmsHist ? ccmsHistColumns : devHistColumns;
+        const histTitle = `${project.name} - ${isCcmsHist ? 'CCMS' : 'Device'} History`;
+        const histFilterSummary = `${entityLabel}: ${project.name} | ${histFrom && histTo ? `Date: ${histFrom} to ${histTo}` : 'Last 200 Records'}`;
+
+        const handleHistCSV = () => {
+          exportReportCSV({
+            filename: `${project.name}_${isCcmsHist ? 'ccms' : 'device'}_history`,
+            headers: activeCols.map(c => c.label),
+            rows: rows.map(r => activeCols.map(c => (c.exportValue ? c.exportValue(r) : (r[c.key] ?? '')))),
+          });
+        };
+
+        const handleHistPDF = () => {
+          printOrExportPDFReport({
+            title: histTitle,
+            subtitle: `${isCcmsHist ? 'CCMS' : 'ILM Device'} Telemetry History with Device ID & Location`,
+            filterSummary: histFilterSummary,
+            columns: activeCols,
+            rows,
+            mode: 'pdf',
+          });
+        };
+
+        const handleHistPrint = () => {
+          printOrExportPDFReport({
+            title: histTitle,
+            subtitle: `${isCcmsHist ? 'CCMS' : 'ILM Device'} Telemetry History with Device ID & Location`,
+            filterSummary: histFilterSummary,
+            columns: activeCols,
+            rows,
+            mode: 'print',
+          });
+        };
+
+        return (
+          <div className="card">
+            <div className="card-header" style={{ flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${isCcmsHist ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setHistorySubTab('ccms')}
+                >
+                  <Server size={13} /> CCMS History ({historyData.ccmsHistory.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${!isCcmsHist ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setHistorySubTab('device')}
+                >
+                  <Cpu size={13} /> Device History ({historyData.deviceHistory.length})
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>From</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={histFrom}
+                  max={histTo || todayStr}
+                  onChange={e => setHistFrom(e.target.value)}
+                  style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
+                />
+                <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>To</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={histTo}
+                  min={histFrom}
+                  max={todayStr}
+                  onChange={e => setHistTo(e.target.value)}
+                  style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={histLoading}
+                  onClick={() => fetchHistory(histFrom, histTo)}
+                >
+                  {histLoading ? 'Loading...' : 'Go'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={histLoading}
+                  onClick={() => { setHistFrom(''); setHistTo(''); fetchHistory('', ''); }}
+                >
+                  Last 200
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleHistPDF} disabled={rows.length === 0}>
+                  <FileText size={13} /> Export PDF
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleHistPrint} disabled={rows.length === 0}>
+                  <Printer size={13} /> Print
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleHistCSV} disabled={rows.length === 0}>
+                  <Download size={13} /> Export CSV
+                </button>
+              </div>
+            </div>
+
+            {histLoading ? (
+              <div className="loading-spinner"><div className="spinner" /> Loading History...</div>
+            ) : (
+              <div className="data-table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      {activeCols.map(c => <th key={c.label}>{c.label}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, i) => (
+                      <tr key={r.id ?? i}>
+                        {activeCols.map(c => (
+                          <td key={c.label} className={c.dim ? 'dim' : ''}>
+                            {c.render ? c.render(r) : (r[c.key] ?? '—')}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={activeCols.length} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
+                          No {isCcmsHist ? 'CCMS' : 'device'} telemetry history found
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         );
       })()}

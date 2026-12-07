@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 
 import { getCCMSList, createCCMS, updateCCMS, getCCMSActivity } from '../../api/ccms.api.js';
-import { getWards } from '../../api/organization.api.js';
+import { getWards, getStreets } from '../../api/organization.api.js';
 import Modal from '../../components/common/Modal.jsx';
 import CCMSActivityLog from '../../components/ccms/CCMSActivityLog.jsx';
 
@@ -67,6 +67,7 @@ const defaultFormData = {
   uid: '',
   name: '',
   ward_id: '',
+  street_id: '',
   latitude: '22.5726',
   longitude: '88.3639',
   panel_capacity_kva: '25.0',
@@ -95,17 +96,8 @@ export default function CCMSList() {
   const [savingAdd, setSavingAdd] = useState(false);
   const [addError, setAddError] = useState('');
 
-  // Station Settings & Activity Modal State (DIFFERENT from Add Station)
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsStation, setSettingsStation] = useState(null);
-  const [settingsForm, setSettingsForm] = useState(defaultFormData);
-  const [settingsTab, setSettingsTab] = useState('settings'); // 'settings' | 'activity'
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [settingsError, setSettingsError] = useState('');
-  const [activityLogs, setActivityLogs] = useState([]);
-  const [loadingActivity, setLoadingActivity] = useState(false);
-
   const [wards, setWards] = useState([]);
+  const [streets, setStreets] = useState([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -127,10 +119,20 @@ export default function CCMSList() {
     }
   }, []);
 
+  const loadStreets = useCallback(async () => {
+    try {
+      const res = await getStreets();
+      setStreets(Array.isArray(res.data) ? res.data : (Array.isArray(res.data?.data) ? res.data.data : []));
+    } catch {
+      setStreets([]);
+    }
+  }, []);
+
   useEffect(() => {
     load();
     loadWards();
-  }, [load, loadWards]);
+    loadStreets();
+  }, [load, loadWards, loadStreets]);
 
   const filtered = data.filter((c) => {
     const matchSearch =
@@ -164,6 +166,7 @@ export default function CCMSList() {
       uid: `CCMS-W${nextNum}`,
       name: `CCMS Feeder Station ${nextNum}`,
       ward_id: wards[0]?.id || '',
+      street_id: '',
     });
     setAddError('');
     setShowAddModal(true);
@@ -177,6 +180,7 @@ export default function CCMSList() {
       await createCCMS({
         ...addForm,
         ward_id: parseInt(addForm.ward_id, 10),
+        street_id: addForm.street_id ? parseInt(addForm.street_id, 10) : null,
         latitude: parseFloat(addForm.latitude) || null,
         longitude: parseFloat(addForm.longitude) || null,
         panel_capacity_kva: parseFloat(addForm.panel_capacity_kva) || null,
@@ -191,69 +195,6 @@ export default function CCMSList() {
       setAddError(err.response?.data?.error || err.message || 'Failed to create CCMS station');
     }
     setSavingAdd(false);
-  };
-
-  // ── Open Settings & Activity Modal (Configuring existing station) ─────
-  const openSettingsModal = async (station) => {
-    setSettingsStation(station);
-    setSettingsTab('settings');
-    setSettingsError('');
-    setSettingsForm({
-      name: station.name || '',
-      latitude: station.latitude != null ? String(station.latitude) : '22.5726',
-      longitude: station.longitude != null ? String(station.longitude) : '88.3639',
-      panel_capacity_kva: station.panel_capacity_kva != null ? String(station.panel_capacity_kva) : '25.0',
-      meter_serial: station.meter_serial || '',
-      schedule_mode: station.schedule_mode || 'astronomical',
-      on_offset_minutes: station.on_offset_minutes ?? -5,
-      off_offset_minutes: station.off_offset_minutes ?? 5,
-      manual_on_time: station.manual_on_time || '18:30',
-      manual_off_time: station.manual_off_time || '05:30',
-      dim_level: station.dim_level ?? 100,
-      energy_rate_kwh: station.energy_rate_kwh ?? 8.50,
-      notes: station.notes || '',
-    });
-    setShowSettingsModal(true);
-
-    // Fetch change log
-    fetchStationActivity(station.id);
-  };
-
-  const fetchStationActivity = async (stationId) => {
-    setLoadingActivity(true);
-    try {
-      const res = await getCCMSActivity(stationId);
-      setActivityLogs(res.data?.data || []);
-    } catch {
-      setActivityLogs([]);
-    }
-    setLoadingActivity(false);
-  };
-
-  const handleSaveSettings = async (e) => {
-    e.preventDefault();
-    if (!settingsStation) return;
-    setSavingSettings(true);
-    setSettingsError('');
-    try {
-      await updateCCMS(settingsStation.id, {
-        ...settingsForm,
-        latitude: parseFloat(settingsForm.latitude) || null,
-        longitude: parseFloat(settingsForm.longitude) || null,
-        panel_capacity_kva: parseFloat(settingsForm.panel_capacity_kva) || null,
-        on_offset_minutes: parseInt(settingsForm.on_offset_minutes, 10) || 0,
-        off_offset_minutes: parseInt(settingsForm.off_offset_minutes, 10) || 0,
-        energy_rate_kwh: parseFloat(settingsForm.energy_rate_kwh) || 8.50,
-        dim_level: parseInt(settingsForm.dim_level, 10) || 100,
-      });
-      // Refresh list & activity log
-      load();
-      await fetchStationActivity(settingsStation.id);
-      setSettingsTab('activity'); // Switch to activity log to see the recorded change!
-    } catch (err) {
-      setSettingsError(err.response?.data?.error || err.message || 'Failed to update settings');
-    }
-    setSavingSettings(false);
   };
 
   return (
@@ -459,13 +400,6 @@ export default function CCMSList() {
                   <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                       <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => openSettingsModal(c)}
-                        title="Station Settings & Change Log"
-                      >
-                        <Settings size={13} style={{ marginRight: 4 }} /> Settings
-                      </button>
-                      <button
                         className="btn btn-primary btn-sm"
                         onClick={() => navigate(`/ccms/${c.id}`)}
                         title="Open CCMS Dashboard"
@@ -565,7 +499,7 @@ export default function CCMSList() {
                   required
                   className="form-select"
                   value={addForm.ward_id}
-                  onChange={(e) => setAddForm((f) => ({ ...f, ward_id: e.target.value }))}
+                  onChange={(e) => setAddForm((f) => ({ ...f, ward_id: e.target.value, street_id: '' }))}
                 >
                   <option value="">Select Ward Jurisdiction…</option>
                   {wards.map((w) => (
@@ -577,13 +511,19 @@ export default function CCMSList() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Energy Meter Serial</label>
-                <input
-                  className="form-input"
-                  placeholder="e.g. MTR-KOL-20240001"
-                  value={addForm.meter_serial}
-                  onChange={(e) => setAddForm((f) => ({ ...f, meter_serial: e.target.value }))}
-                />
+                <label className="form-label">Street / Area (Optional)</label>
+                <select
+                  className="form-select"
+                  value={addForm.street_id || ''}
+                  onChange={(e) => setAddForm((f) => ({ ...f, street_id: e.target.value }))}
+                >
+                  <option value="">None / Entire Ward</option>
+                  {streets
+                    .filter((s) => !addForm.ward_id || String(s.ward_id) === String(addForm.ward_id))
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                </select>
               </div>
             </div>
           </div>
@@ -653,17 +593,6 @@ export default function CCMSList() {
                   onChange={(e) => setAddForm((f) => ({ ...f, panel_capacity_kva: e.target.value }))}
                 />
               </div>
-
-              <div className="form-group">
-                <label className="form-label">Tariff Rate (₹/kWh)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  className="form-input"
-                  value={addForm.energy_rate_kwh}
-                  onChange={(e) => setAddForm((f) => ({ ...f, energy_rate_kwh: e.target.value }))}
-                />
-              </div>
             </div>
           </div>
 
@@ -690,294 +619,6 @@ export default function CCMSList() {
             </button>
           </div>
         </form>
-      </Modal>
-
-      {/* ══════════════════════════════════════════════════════════════
-          2. STATION SETTINGS & CHANGE LOG MODAL (Different from Add)
-         ══════════════════════════════════════════════════════════════ */}
-      <Modal
-        open={showSettingsModal}
-        onClose={() => setShowSettingsModal(false)}
-        title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{
-              width: 32, height: 32, borderRadius: 'var(--r-sm)',
-              background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', display: 'flex',
-              alignItems: 'center', justifyContent: 'center', color: '#fff'
-            }}>
-              <Settings size={18} />
-            </div>
-            <div>
-              <div style={{ fontSize: 16, fontWeight: 700 }}>
-                {settingsStation?.name} — Station Settings
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                UID: {settingsStation?.uid} • Ward: {settingsStation?.ward?.name || '—'}
-              </div>
-            </div>
-          </div>
-        }
-        size="lg"
-      >
-        {/* Tab Switcher between Settings & Activity Change Log */}
-        <div className="tab-bar" style={{ marginBottom: 16 }}>
-          <button
-            className={`tab-btn ${settingsTab === 'settings' ? 'active' : ''}`}
-            onClick={() => setSettingsTab('settings')}
-          >
-            <Sliders size={14} style={{ marginRight: 6 }} /> Operational Settings
-          </button>
-          <button
-            className={`tab-btn ${settingsTab === 'activity' ? 'active' : ''}`}
-            onClick={() => {
-              setSettingsTab('activity');
-              if (settingsStation) fetchStationActivity(settingsStation.id);
-            }}
-          >
-            <History size={14} style={{ marginRight: 6 }} />
-            Settings Change Log &amp; Activity
-            {activityLogs.length > 0 && (
-              <span className="tab-badge">{activityLogs.length}</span>
-            )}
-          </button>
-        </div>
-
-        {settingsError && (
-          <div
-            style={{
-              padding: '12px 16px',
-              borderRadius: 'var(--r-sm)',
-              background: 'rgba(239, 68, 68, 0.12)',
-              border: '1px solid #ef4444',
-              color: '#ef4444',
-              fontSize: 13,
-              marginBottom: 16,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}
-          >
-            <AlertTriangle size={16} />
-            <span>{settingsError}</span>
-          </div>
-        )}
-
-        {/* Tab 1: Settings Form */}
-        {settingsTab === 'settings' && (
-          <form onSubmit={handleSaveSettings}>
-            {/* Operating Schedule Mode */}
-            <div className="form-section">
-              <div className="form-section-header">
-                <div className="form-section-title">
-                  <Sliders size={15} color="#8b5cf6" /> 1. Operating Schedule Mode
-                </div>
-                <span className="form-section-subtitle">Automated switching strategy</span>
-              </div>
-
-              <div className="form-mode-grid">
-                <div
-                  className={`form-mode-card ${settingsForm.schedule_mode === 'astronomical' ? 'active' : ''}`}
-                  onClick={() => setSettingsForm((f) => ({ ...f, schedule_mode: 'astronomical' }))}
-                >
-                  <div className="form-mode-card-icon"><Sun size={18} /></div>
-                  <div className="form-mode-card-title">Astronomical</div>
-                  <div className="form-mode-card-desc">Sunset ON &amp; Sunrise OFF daily</div>
-                </div>
-
-                <div
-                  className={`form-mode-card ${settingsForm.schedule_mode === 'manual' ? 'active' : ''}`}
-                  onClick={() => setSettingsForm((f) => ({ ...f, schedule_mode: 'manual' }))}
-                >
-                  <div className="form-mode-card-icon"><Clock size={18} /></div>
-                  <div className="form-mode-card-title">Manual Schedule</div>
-                  <div className="form-mode-card-desc">Fixed daily clock ON/OFF timings</div>
-                </div>
-
-                <div
-                  className={`form-mode-card ${settingsForm.schedule_mode === 'auto' ? 'active' : ''}`}
-                  onClick={() => setSettingsForm((f) => ({ ...f, schedule_mode: 'auto' }))}
-                >
-                  <div className="form-mode-card-icon"><Sliders size={18} /></div>
-                  <div className="form-mode-card-title">Auto / Photocell</div>
-                  <div className="form-mode-card-desc">Central commands &amp; sensors</div>
-                </div>
-              </div>
-
-              {settingsForm.schedule_mode === 'astronomical' && (
-                <div className="form-grid-2">
-                  <div className="form-group">
-                    <label className="form-label">Sunset ON Offset (minutes)</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      value={settingsForm.on_offset_minutes}
-                      onChange={(e) => setSettingsForm((f) => ({ ...f, on_offset_minutes: e.target.value }))}
-                    />
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Negative (e.g. -5) turns ON 5 min before sunset
-                    </span>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Sunrise OFF Offset (minutes)</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      value={settingsForm.off_offset_minutes}
-                      onChange={(e) => setSettingsForm((f) => ({ ...f, off_offset_minutes: e.target.value }))}
-                    />
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Positive (e.g. +5) keeps ON 5 min past sunrise
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {settingsForm.schedule_mode === 'manual' && (
-                <div className="form-grid-2">
-                  <div className="form-group">
-                    <label className="form-label">Scheduled Daily ON Time</label>
-                    <input
-                      type="time"
-                      className="form-input"
-                      value={settingsForm.manual_on_time}
-                      onChange={(e) => setSettingsForm((f) => ({ ...f, manual_on_time: e.target.value }))}
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Scheduled Daily OFF Time</label>
-                    <input
-                      type="time"
-                      className="form-input"
-                      value={settingsForm.manual_off_time}
-                      onChange={(e) => setSettingsForm((f) => ({ ...f, manual_off_time: e.target.value }))}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Geographical Coordinates */}
-            <div className="form-section">
-              <div className="form-section-header">
-                <div className="form-section-title">
-                  <Compass size={15} color="#10b981" /> 2. Astronomical Position Anchor
-                </div>
-              </div>
-
-              <div className="form-grid-2">
-                <div className="form-group">
-                  <label className="form-label">Latitude (°N)</label>
-                  <input
-                    type="number"
-                    step="0.000001"
-                    className="form-input"
-                    value={settingsForm.latitude}
-                    onChange={(e) => setSettingsForm((f) => ({ ...f, latitude: e.target.value }))}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Longitude (°E)</label>
-                  <input
-                    type="number"
-                    step="0.000001"
-                    className="form-input"
-                    value={settingsForm.longitude}
-                    onChange={(e) => setSettingsForm((f) => ({ ...f, longitude: e.target.value }))}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Electrical & Tariff */}
-            <div className="form-section">
-              <div className="form-section-header">
-                <div className="form-section-title">
-                  <Zap size={15} color="#f59e0b" /> 3. Feeder Capacity &amp; Tariff
-                </div>
-              </div>
-
-              <div className="form-grid-2">
-                <div className="form-group">
-                  <label className="form-label">Station Name</label>
-                  <input
-                    required
-                    className="form-input"
-                    value={settingsForm.name}
-                    onChange={(e) => setSettingsForm((f) => ({ ...f, name: e.target.value }))}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Meter Serial</label>
-                  <input
-                    className="form-input"
-                    value={settingsForm.meter_serial}
-                    onChange={(e) => setSettingsForm((f) => ({ ...f, meter_serial: e.target.value }))}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Panel Capacity (kVA)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    className="form-input"
-                    value={settingsForm.panel_capacity_kva}
-                    onChange={(e) => setSettingsForm((f) => ({ ...f, panel_capacity_kva: e.target.value }))}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Electricity Tariff Rate (₹ / kWh)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    className="form-input"
-                    value={settingsForm.energy_rate_kwh}
-                    onChange={(e) => setSettingsForm((f) => ({ ...f, energy_rate_kwh: e.target.value }))}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 20 }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setShowSettingsModal(false)}
-                disabled={savingSettings}
-              >
-                Close
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={savingSettings}>
-                {savingSettings ? (
-                  <>
-                    <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Saving…
-                  </>
-                ) : (
-                  <>
-                    <Check size={14} /> Save Settings &amp; Log Change
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Tab 2: Change Log & Activity */}
-        {settingsTab === 'activity' && (
-          <div style={{ padding: '4px 0' }}>
-            <CCMSActivityLog
-              logs={activityLogs}
-              loading={loadingActivity}
-              onRefresh={() => settingsStation && fetchStationActivity(settingsStation.id)}
-            />
-          </div>
-        )}
       </Modal>
     </div>
   );
