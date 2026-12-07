@@ -2,6 +2,14 @@ import { CCMS, DCU, CcmsTelemetry, Ward, Zone, City, Device, DeviceLatestState, 
 import { Op, fn, col, literal } from 'sequelize';
 import { publishCCMSCommand } from '../telemetry/mqttService.js';
 
+const CCMS_OFFLINE_MS = 15 * 60 * 1000;
+
+function resolveCcmsConnectivity(ccms, latestTelTimestamp = null) {
+  const refTime = ccms?.last_seen || latestTelTimestamp;
+  if (!refTime) return 'offline';
+  return (Date.now() - new Date(refTime).getTime()) <= CCMS_OFFLINE_MS ? 'online' : 'offline';
+}
+
 export default async function ccmsRoutes(fastify, opts) {
 
   // ── List all CCMS ───────────────────────────────────────────────
@@ -80,8 +88,14 @@ export default async function ccmsRoutes(fastify, opts) {
       }
       if (c.status === 'fault') activeFaults += 1;
 
+      const resolvedConnectivity = resolveCcmsConnectivity(c, latestTel?.timestamp);
+      if (resolvedConnectivity !== c.connectivity_status) {
+        await c.update({ connectivity_status: resolvedConnectivity }).catch(() => {});
+      }
+
       return {
         ...cJson,
+        connectivity_status: resolvedConnectivity,
         device_count: totalDevices,
         online_device_count: onlineDevices,
         kwh_today: kwhToday,
@@ -247,8 +261,14 @@ export default async function ccmsRoutes(fastify, opts) {
     const rateKwh = parseFloat(ccms.energy_rate_kwh) || 0;
     const estimatedCost = +(cumulativeEnergy * rateKwh).toFixed(2);
 
+    const resolvedConnectivity = resolveCcmsConnectivity(ccms, latestTel?.timestamp);
+    if (resolvedConnectivity !== ccms.connectivity_status) {
+      await ccms.update({ connectivity_status: resolvedConnectivity }).catch(() => {});
+    }
+
     return {
       ...cJson,
+      connectivity_status: resolvedConnectivity,
       burn_hours: burnHours,
       latest_telemetry: latestTel,
       electrical: {
@@ -434,9 +454,7 @@ export default async function ccmsRoutes(fastify, opts) {
     if (resolvedMode && ['astronomical', 'manual', 'auto'].includes(resolvedMode)) {
       updates.schedule_mode = resolvedMode;
     }
-    if (typeof phase_r === 'boolean') updates.phase_r_state = phase_r;
-    if (typeof phase_y === 'boolean') updates.phase_y_state = phase_y;
-    if (typeof phase_b === 'boolean') updates.phase_b_state = phase_b;
+    const hasPhaseToggle = typeof phase_r === 'boolean' || typeof phase_y === 'boolean' || typeof phase_b === 'boolean';
     if (dim_level != null) updates.dim_level = parseInt(dim_level);
     if (on_offset_minutes != null) updates.on_offset_minutes = parseInt(on_offset_minutes, 10);
     if (off_offset_minutes != null) updates.off_offset_minutes = parseInt(off_offset_minutes, 10);
@@ -459,13 +477,48 @@ export default async function ccmsRoutes(fastify, opts) {
       longitude: ccms.longitude,
     };
 
-
-    await ccms.update(updates);
+    if (Object.keys(updates).length > 0) {
+      await ccms.update(updates);
+    }
 
     let mqttResult = null;
-    if (typeof phase_r === 'boolean' || typeof phase_y === 'boolean' || typeof phase_b === 'boolean') {
+    if (hasPhaseToggle) {
       const targetOn = Boolean(phase_r ?? phase_y ?? phase_b);
+      const resolvedConnectivity = resolveCcmsConnectivity(ccms);
+      if (resolvedConnectivity !== ccms.connectivity_status) {
+        await ccms.update({ connectivity_status: resolvedConnectivity }).catch(() => {});
+      }
+      if (resolvedConnectivity !== 'online') {
+        return {
+          success: false,
+          device_offline: true,
+          error: `Device ${ccms.uid} is offline (no data in 15m). ${targetOn ? 'ON' : 'OFF'} command not executed.`,
+          current_state: {
+            schedule_mode: ccms.schedule_mode,
+            phase_r: ccms.phase_r_state,
+            phase_y: ccms.phase_y_state,
+            phase_b: ccms.phase_b_state,
+            do0_state: ccms.do0_state,
+            connectivity_status: resolvedConnectivity,
+          },
+        };
+      }
       mqttResult = publishCCMSCommand(ccms.uid, targetOn);
+      if (!mqttResult.published) {
+        return {
+          success: false,
+          mqtt: mqttResult,
+          error: `MQTT broker disconnected. ${targetOn ? 'ON' : 'OFF'} command could not be sent.`,
+          current_state: {
+            schedule_mode: ccms.schedule_mode,
+            phase_r: ccms.phase_r_state,
+            phase_y: ccms.phase_y_state,
+            phase_b: ccms.phase_b_state,
+            do0_state: ccms.do0_state,
+            connectivity_status: ccms.connectivity_status,
+          },
+        };
+      }
     }
 
     const commandId = `CMD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;

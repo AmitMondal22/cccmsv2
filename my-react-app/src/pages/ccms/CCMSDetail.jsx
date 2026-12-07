@@ -33,14 +33,14 @@ import {
 } from '../../api/ccms.api.js';
 
 const TABS = [
-  { id: 'overview',       label: 'Live Data',          icon: Activity      },
-  { id: 'control',        label: 'Control & Schedule', icon: Sliders       },
-  { id: 'hierarchy',      label: 'Device Tree',        icon: GitBranch     },
-  { id: 'telemetry',      label: 'History',            icon: Clock         },
-  { id: 'reconciliation', label: 'Analytics',          icon: BarChart3     },
-  { id: 'faults',         label: 'Faults & Alarms',    icon: ShieldAlert   },
-  { id: 'activity',       label: 'Audit & Activity',   icon: History       },
-  { id: 'settings',       label: 'Station Settings',   icon: Settings      },
+  { id: 'overview', label: 'Live Data', icon: Activity },
+  { id: 'control', label: 'Control & Schedule', icon: Sliders },
+  { id: 'hierarchy', label: 'Device Tree', icon: GitBranch },
+  { id: 'telemetry', label: 'History', icon: Clock },
+  { id: 'reconciliation', label: 'Analytics', icon: BarChart3 },
+  { id: 'faults', label: 'Faults & Alarms', icon: ShieldAlert },
+  { id: 'activity', label: 'Audit & Activity', icon: History },
+  { id: 'settings', label: 'Station Settings', icon: Settings },
 ];
 
 const PHASE_COLORS = {
@@ -123,14 +123,14 @@ function ElectricalKpiStrip({ el = {}, ccms = {}, hideVoltage = false }) {
 
   const kpis = [
     ...(!hideVoltage ? [{ val: avgVoltage.toFixed(2), unit: 'V', label: 'AVG L-N (AVLN)', sub: 'Phase to Neutral', color: '#0ea5e9' }] : []),
-    { val: Number(el.voltage_avg_ll || 0).toFixed(2), unit: 'V',   label: 'AVG L-L (AVLL)',   sub: `${Number(el.voltage_ry || 0).toFixed(0)}/${Number(el.voltage_yb || 0).toFixed(0)}/${Number(el.voltage_rb || 0).toFixed(0)} V`, color: '#0284c7' },
-    { val: totalCurrent.toFixed(2),                  unit: 'A',   label: 'CURRENT (AVGI)',   sub: 'Load Current',       color: '#10b981' },
-    { val: activePowerKw.toFixed(2),                 unit: 'kW',  label: 'POWER (TOTKW)',    sub: 'Total Active Power', color: '#f97316' },
-    { val: avgPf,                                    unit: '',    label: 'PF (AVGPF)',       sub: 'Power Factor',       color: '#a855f7' },
-    { val: freqHz,                                   unit: 'Hz',  label: 'GRID FREQ',        sub: 'Frequency',          color: '#0ea5e9' },
-    { val: cumEnergy,                                unit: 'kWh', label: 'ENERGY (TOTKWH)',  sub: 'Total Consumption',  color: '#f59e0b' },
-    { val: burnHours,                                unit: 'h',   label: 'RUN HOURS',        sub: 'RUNHR',              color: '#ec4899' },
-    { val: el.do0 || 'OFF',                          unit: '',    label: 'RELAY (DO0)',      sub: 'Digital Output',     color: el.do0 === 'ON' ? '#10b981' : '#64748b' },
+    { val: Number(el.voltage_avg_ll || 0).toFixed(2), unit: 'V', label: 'AVG L-L (AVLL)', sub: `${Number(el.voltage_ry || 0).toFixed(0)}/${Number(el.voltage_yb || 0).toFixed(0)}/${Number(el.voltage_rb || 0).toFixed(0)} V`, color: '#0284c7' },
+    { val: totalCurrent.toFixed(2), unit: 'A', label: 'CURRENT (AVGI)', sub: 'Load Current', color: '#10b981' },
+    { val: activePowerKw.toFixed(2), unit: 'kW', label: 'POWER (TOTKW)', sub: 'Total Active Power', color: '#f97316' },
+    { val: avgPf, unit: '', label: 'PF (AVGPF)', sub: 'Power Factor', color: '#a855f7' },
+    { val: freqHz, unit: 'Hz', label: 'GRID FREQ', sub: 'Frequency', color: '#0ea5e9' },
+    { val: cumEnergy, unit: 'kWh', label: 'ENERGY (TOTKWH)', sub: 'Total Consumption', color: '#f59e0b' },
+    { val: burnHours, unit: 'h', label: 'RUN HOURS', sub: 'RUNHR', color: '#ec4899' },
+    { val: el.do0 || 'OFF', unit: '', label: 'RELAY (DO0)', sub: 'Digital Output', color: el.do0 === 'ON' ? '#10b981' : '#64748b' },
   ];
 
   return (
@@ -236,12 +236,12 @@ function PhaseControlCard({ phase, voltage, current, power, pf, freq, kwh, switc
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <tbody>
               {[
-                ['Voltage',      numVoltage.toFixed(2), 'V',   '#0ea5e9'],
-                ['Current',      numCurrent.toFixed(2), 'A',   '#10b981'],
-                ['Load',         numPower.toFixed(2),   'kW',  '#f97316'],
-                ['Power Factor', numPf.toFixed(2),      '',    '#a855f7'],
-                ['Frequency',    numFreq.toFixed(2),    'Hz',  'var(--text-primary)'],
-                ['Energy',       numKwh.toFixed(2),     'kWh', '#f59e0b'],
+                ['Voltage', numVoltage.toFixed(2), 'V', '#0ea5e9'],
+                ['Current', numCurrent.toFixed(2), 'A', '#10b981'],
+                ['Load', numPower.toFixed(2), 'kW', '#f97316'],
+                ['Power Factor', numPf.toFixed(2), '', '#a855f7'],
+                ['Frequency', numFreq.toFixed(2), 'Hz', 'var(--text-primary)'],
+                ['Energy', numKwh.toFixed(2), 'kWh', '#f59e0b'],
               ].map(([label, val, unit, valColor], idx) => (
                 <tr
                   key={label}
@@ -330,10 +330,13 @@ export default function CCMSDetail() {
       const d = res.data?.id !== undefined ? res.data : (res.data?.data || res.data);
       setCcms(d);
       setControlMode('manual');
+      const do0Raw = d.latest_telemetry?.do0;
+      const do0FromTel = do0Raw != null ? ['ON', '1', 'TRUE'].includes(String(do0Raw).trim().toUpperCase()) : null;
+      const actualOn = do0FromTel !== null ? do0FromTel : (d.do0_state != null ? Boolean(d.do0_state) : null);
       setPhaseStates({
-        R: d.phase_r_state ?? true,
-        Y: d.phase_y_state ?? true,
-        B: d.phase_b_state ?? true
+        R: actualOn !== null ? actualOn : Boolean(d.phase_r_state),
+        Y: actualOn !== null ? actualOn : Boolean(d.phase_y_state),
+        B: actualOn !== null ? actualOn : Boolean(d.phase_b_state),
       });
       setDimLevel(d.dim_level ?? 100);
       setOnOffset(d.on_offset_minutes ?? -5);
@@ -429,14 +432,14 @@ export default function CCMSDetail() {
     try {
       await updateCCMSDevicePhase(id, deviceId, newPhase);
       await Promise.all([loadCCMS(), loadHierarchy()]);
-    } catch {}
+    } catch { }
   };
 
   const handleRemoveIlmFromCCMS = async (deviceId) => {
     try {
       await removeDeviceFromCCMS(id, deviceId);
       await Promise.all([loadCCMS(), loadHierarchy()]);
-    } catch {}
+    } catch { }
   };
 
   const loadTelemetry = useCallback(async (overrideFrom, overrideTo, overridePreset) => {
@@ -563,10 +566,13 @@ export default function CCMSDetail() {
     return () => clearInterval(timer);
   }, [operateCooldown]);
 
-  const sendControl = async (mode, phases = phaseStates, dim = dimLevel) => {
+  const [controlStatusMsg, setControlStatusMsg] = useState(null);
+
+  const sendControl = async (mode, phases = phaseStates, dim = dimLevel, isRelayCommand = false) => {
     setExecuting(true);
+    setControlStatusMsg(null);
     try {
-      await controlCCMS(id, {
+      const res = await controlCCMS(id, {
         mode: mode || controlMode,
         phase_r: phases.R,
         phase_y: phases.Y,
@@ -578,31 +584,70 @@ export default function CCMSDetail() {
         manual_off_time: manualOffTime
       });
       if (mode) setControlMode(mode);
-      setPhaseStates(phases);
       if (dim != null) setDimLevel(dim);
+
+      if (res.data?.success === false) {
+        setControlStatusMsg({ type: 'error', text: res.data.error || 'Device is offline. Command not executed.' });
+        await loadCCMS(true);
+        setExecuting(false);
+        return;
+      }
+
       setCmdOk(true);
       setTimeout(() => setCmdOk(false), 3000);
+
+      if (isRelayCommand) {
+        const targetOn = Boolean(phases.R);
+        // setControlStatusMsg({
+        //   type: 'info',
+        //   text: `${targetOn ? 'ON' : 'OFF'} command sent. Waiting for device telemetry confirmation…`,
+        // });
+        // Poll device telemetry for real state update (without optimistic flip)
+        for (const delay of [1500, 1500, 2000]) {
+          await new Promise((r) => setTimeout(r, delay));
+          const latestRes = await getCCMS(id).catch(() => null);
+          const d = latestRes?.data?.id !== undefined ? latestRes.data : (latestRes?.data?.data || latestRes?.data);
+          if (d) {
+            setCcms(d);
+            const do0Raw = d.latest_telemetry?.do0;
+            const do0FromTel = do0Raw != null ? ['ON', '1', 'TRUE'].includes(String(do0Raw).trim().toUpperCase()) : null;
+            const actualOn = do0FromTel !== null ? do0FromTel : (d.do0_state != null ? Boolean(d.do0_state) : Boolean(d.phase_r_state));
+            setPhaseStates({ R: actualOn, Y: actualOn, B: actualOn });
+            if (actualOn === targetOn) {
+              setControlStatusMsg({
+                type: 'success',
+                text: `Device confirmed Lights ${targetOn ? 'ON' : 'OFF'}.`,
+              });
+              loadHierarchy();
+              loadActivity();
+              setExecuting(false);
+              return;
+            }
+          }
+        }
+
+      }
+
       loadCCMS(true);
       loadHierarchy();
       loadActivity();
     } catch (e) {
-      console.error(e);
+      setControlStatusMsg({ type: 'error', text: e.response?.data?.error || 'Failed to send command to device.' });
+      await loadCCMS(true);
     }
     setExecuting(false);
   };
 
   const handleTogglePhase = (phase, val) => {
     const p = { ...phaseStates, [phase]: val };
-    setPhaseStates(p);
-    sendControl('manual', p, dimLevel);
+    sendControl('manual', p, dimLevel, true);
   };
 
   const handleMasterToggle = (val) => {
     if (operateCooldown > 0 || executing) return;
     setOperateCooldown(5);
     const p = { R: val, Y: val, B: val };
-    setPhaseStates(p);
-    sendControl('manual', p, dimLevel);
+    sendControl('manual', p, dimLevel, true);
   };
 
   const handleSaveSchedule = async (schedulePayload) => {
@@ -835,15 +880,15 @@ export default function CCMSDetail() {
               fontWeight: 700,
               padding: '3px 9px',
               borderRadius: 999,
-              background: 'rgba(16,185,129,0.12)',
-              color: '#059669',
+              background: activePhaseCount > 0 ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)',
+              color: activePhaseCount > 0 ? '#059669' : '#dc2626',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 5,
               textTransform: 'uppercase',
             }}>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
-              {controlMode || ccms.schedule_mode || 'Astronomical'}
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: activePhaseCount > 0 ? '#10b981' : '#ef4444' }} />
+              {activePhaseCount > 0 ? 'Lights ON' : 'Lights OFF'}
             </span>
             <span style={{
               fontSize: 11,
@@ -984,7 +1029,7 @@ export default function CCMSDetail() {
               fontSize: 13,
               fontWeight: 600
             }}>
-              <Check size={16}/> Command successfully dispatched to CCMS hardware controller.
+              <Check size={16} /> Command successfully dispatched to CCMS hardware controller.
             </div>
           )}
 
@@ -1046,7 +1091,7 @@ export default function CCMSDetail() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {[
-                  { key: 'manual',       label: 'Manual Mode',    desc: 'Manually switch ON / OFF',                icon: Sliders,  color: '#2563eb' },
+                  { key: 'manual', label: 'Manual Mode', desc: 'Manually switch ON / OFF', icon: Sliders, color: '#2563eb' },
                   // { key: 'auto',         label: 'Scheduled Mode', desc: 'Daily fixed ON and OFF time',             icon: Calendar, color: '#64748b' },
                   // { key: 'astronomical', label: 'Automatic Mode', desc: 'Auto ON & OFF by latitude / longitude',   icon: Sun,      color: '#f59e0b' },
                 ].map((m) => {
@@ -1109,9 +1154,31 @@ export default function CCMSDetail() {
                       {activePhaseCount > 0 ? 'Lights ON' : 'Lights OFF'}
                     </span>
                   </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                    Single button to switch all CCMS street lights ON or OFF together.
-                  </div>
+
+                  {controlStatusMsg && (
+                    <div
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 600,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background:
+                          controlStatusMsg.type === 'success'
+                            ? 'rgba(16,185,129,0.12)'
+                            : controlStatusMsg.type === 'error'
+                              ? 'rgba(239,68,68,0.12)'
+                              : 'rgba(37,99,235,0.1)',
+                        color:
+                          controlStatusMsg.type === 'success'
+                            ? '#059669'
+                            : controlStatusMsg.type === 'error'
+                              ? '#dc2626'
+                              : '#2563eb',
+                      }}
+                    >
+                      {controlStatusMsg.text}
+                    </div>
+                  )}
                   <button
                     type="button"
                     disabled={executing || operateCooldown > 0}
@@ -1491,195 +1558,195 @@ export default function CCMSDetail() {
         };
 
         return (
-        <div className="card" style={{ fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif" }}>
-          <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-            <div>
-              <div className="card-title">Historical Telemetry Log ({telemetry.length} data points)</div>
-              <div className="card-subtitle">
-                {historyPreset === '24h'
-                  ? 'Showing last 24 hours of 3-Phase CCMS readings (IST)'
-                  : `Showing ${historyFrom} to ${historyTo} (max 7 days, IST)`}
+          <div className="card" style={{ fontFamily: "Arial, Helvetica, 'Segoe UI', Roboto, sans-serif" }}>
+            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <div className="card-title">Historical Telemetry Log ({telemetry.length} data points)</div>
+                <div className="card-subtitle">
+                  {historyPreset === '24h'
+                    ? 'Showing last 24 hours of 3-Phase CCMS readings (IST)'
+                    : `Showing ${historyFrom} to ${historyTo} (max 7 days, IST)`}
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>From</label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    value={historyFrom}
+                    max={todayStr}
+                    onChange={(e) => handleFromChange(e.target.value)}
+                    style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>To</label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    value={historyTo}
+                    min={historyFrom || undefined}
+                    max={todayStr}
+                    onChange={(e) => handleToChange(e.target.value)}
+                    style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                  />
+                </div>
+                <button type="button" className="btn btn-primary btn-sm" onClick={applyHistoryRange}>
+                  Apply
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${historyPreset === '24h' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={resetLast24h}
+                >
+                  Last 24h
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    const headers = [
+                      'Timestamp (IST)',
+                      'VR (V)', 'VY (V)', 'VB (V)', 'AVLN (V)',
+                      'VRY (V)', 'VYB (V)', 'VRB (V)', 'AVLL (V)',
+                      'IR (A)', 'IY (A)', 'IB (A)', 'AVGI (A)',
+                      'kW R', 'kW Y', 'kW B', 'Total kW',
+                      'PF R', 'PF Y', 'PF B', 'Avg PF',
+                      'Freq (Hz)',
+                      'kWh R', 'kWh Y', 'kWh B', 'Total kWh',
+                      'Run Hours', 'Light Status',
+                    ];
+                    const rows = telemetry.map((t) => [
+                      `"${t.timestamp ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}"`,
+                      t.voltage_r ?? '', t.voltage_y ?? '', t.voltage_b ?? '', t.voltage_avg_ln ?? '',
+                      t.voltage_ry ?? '', t.voltage_yb ?? '', t.voltage_rb ?? '', t.voltage_avg_ll ?? '',
+                      t.current_r ?? '', t.current_y ?? '', t.current_b ?? '', t.current_avg ?? '',
+                      t.kw_r ?? '', t.kw_y ?? '', t.kw_b ?? '', t.active_power_kw ?? '',
+                      t.pf_r ?? '', t.pf_y ?? '', t.pf_b ?? '', t.power_factor ?? '',
+                      t.frequency_hz ?? '',
+                      t.kwh_r ?? '', t.kwh_y ?? '', t.kwh_b ?? '', t.energy_kwh ?? '',
+                      t.run_hours ?? '',
+                      t.do0 || 'OFF',
+                    ].join(','));
+                    const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `ccms-${ccms.uid || id}-telemetry.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  <Download size={13} /> Export CSV
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadTelemetry()}>
+                  <RefreshCw size={13} /> Refresh
+                </button>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>From</label>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={historyFrom}
-                  max={todayStr}
-                  onChange={(e) => handleFromChange(e.target.value)}
-                  style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
-                />
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <label style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>To</label>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={historyTo}
-                  min={historyFrom || undefined}
-                  max={todayStr}
-                  onChange={(e) => handleToChange(e.target.value)}
-                  style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
-                />
-              </div>
-              <button type="button" className="btn btn-primary btn-sm" onClick={applyHistoryRange}>
-                Apply
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${historyPreset === '24h' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={resetLast24h}
-              >
-                Last 24h
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  const headers = [
-                    'Timestamp (IST)',
-                    'VR (V)', 'VY (V)', 'VB (V)', 'AVLN (V)',
-                    'VRY (V)', 'VYB (V)', 'VRB (V)', 'AVLL (V)',
-                    'IR (A)', 'IY (A)', 'IB (A)', 'AVGI (A)',
-                    'kW R', 'kW Y', 'kW B', 'Total kW',
-                    'PF R', 'PF Y', 'PF B', 'Avg PF',
-                    'Freq (Hz)',
-                    'kWh R', 'kWh Y', 'kWh B', 'Total kWh',
-                    'Run Hours', 'Light Status',
-                  ];
-                  const rows = telemetry.map((t) => [
-                    `"${t.timestamp ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}"`,
-                    t.voltage_r ?? '', t.voltage_y ?? '', t.voltage_b ?? '', t.voltage_avg_ln ?? '',
-                    t.voltage_ry ?? '', t.voltage_yb ?? '', t.voltage_rb ?? '', t.voltage_avg_ll ?? '',
-                    t.current_r ?? '', t.current_y ?? '', t.current_b ?? '', t.current_avg ?? '',
-                    t.kw_r ?? '', t.kw_y ?? '', t.kw_b ?? '', t.active_power_kw ?? '',
-                    t.pf_r ?? '', t.pf_y ?? '', t.pf_b ?? '', t.power_factor ?? '',
-                    t.frequency_hz ?? '',
-                    t.kwh_r ?? '', t.kwh_y ?? '', t.kwh_b ?? '', t.energy_kwh ?? '',
-                    t.run_hours ?? '',
-                    t.do0 || 'OFF',
-                  ].join(','));
-                  const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `ccms-${ccms.uid || id}-telemetry.csv`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-              >
-                <Download size={13} /> Export CSV
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadTelemetry()}>
-                <RefreshCw size={13} /> Refresh
-              </button>
-            </div>
-          </div>
 
-          {historyRangeError && (
-            <div style={{
-              margin: '0 20px 12px',
-              padding: '8px 12px',
-              borderRadius: 8,
-              background: 'rgba(245,158,11,0.12)',
-              border: '1px solid rgba(245,158,11,0.35)',
-              color: '#d97706',
-              fontSize: 12,
-              fontWeight: 600,
-            }}>
-              {historyRangeError}
-            </div>
-          )}
+            {historyRangeError && (
+              <div style={{
+                margin: '0 20px 12px',
+                padding: '8px 12px',
+                borderRadius: 8,
+                background: 'rgba(245,158,11,0.12)',
+                border: '1px solid rgba(245,158,11,0.35)',
+                color: '#d97706',
+                fontSize: 12,
+                fontWeight: 600,
+              }}>
+                {historyRangeError}
+              </div>
+            )}
 
-          <div className="data-table-wrap" style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 0 }}>
-            <table className="data-table" style={{ fontSize: 11, fontVariantNumeric: 'tabular-nums', borderCollapse: 'collapse', width: '100%' }}>
-              <thead>
-                <tr>
-                  {[
-                    'Timestamp (IST)',
-                    'VR', 'VY', 'VB', 'AVLN',
-                    'VRY', 'VYB', 'VRB', 'AVLL',
-                    'IR', 'IY', 'IB', 'AVGI',
-                    'kW R', 'kW Y', 'kW B', 'Total kW',
-                    'PF R', 'PF Y', 'PF B', 'Avg PF',
-                    'Freq',
-                    'kWh R', 'kWh Y', 'kWh B', 'Total kWh',
-                    'Run Hr',
-                    'Light Status',
-                  ].map((h) => (
-                    <th key={h} style={{ padding: '6px 7px', fontSize: 10.5, fontWeight: 600, whiteSpace: 'nowrap', border: '1px solid var(--border)' }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {telemetry.map((t, i) => {
-                  const fmt = (v) => (v != null ? Number(v).toFixed(2) : '—');
-                  const isRelayOn = String(t.do0 || '').toUpperCase() === 'ON';
-                  const tdStyle = { padding: '5px 7px', fontSize: 11, whiteSpace: 'nowrap', border: '1px solid var(--border)' };
-                  return (
-                    <tr key={t.id || i}>
-                      <td style={tdStyle}>
-                        {t.timestamp
-                          ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
-                          : '—'}
-                      </td>
-                      <td style={{ ...tdStyle, color: '#ef4444' }}>{fmt(t.voltage_r)}</td>
-                      <td style={{ ...tdStyle, color: '#f59e0b' }}>{fmt(t.voltage_y)}</td>
-                      <td style={{ ...tdStyle, color: '#3b82f6' }}>{fmt(t.voltage_b)}</td>
-                      <td style={{ ...tdStyle, color: '#0ea5e9', fontWeight: 600 }}>{fmt(t.voltage_avg_ln)}</td>
-                      <td style={tdStyle}>{fmt(t.voltage_ry)}</td>
-                      <td style={tdStyle}>{fmt(t.voltage_yb)}</td>
-                      <td style={tdStyle}>{fmt(t.voltage_rb)}</td>
-                      <td style={{ ...tdStyle, fontWeight: 600 }}>{fmt(t.voltage_avg_ll)}</td>
-                      <td style={{ ...tdStyle, color: '#ef4444' }}>{fmt(t.current_r)}</td>
-                      <td style={{ ...tdStyle, color: '#f59e0b' }}>{fmt(t.current_y)}</td>
-                      <td style={{ ...tdStyle, color: '#3b82f6' }}>{fmt(t.current_b)}</td>
-                      <td style={{ ...tdStyle, color: '#10b981', fontWeight: 600 }}>{fmt(t.current_avg)}</td>
-                      <td style={tdStyle}>{fmt(t.kw_r)}</td>
-                      <td style={tdStyle}>{fmt(t.kw_y)}</td>
-                      <td style={tdStyle}>{fmt(t.kw_b)}</td>
-                      <td style={{ ...tdStyle, color: '#f97316', fontWeight: 600 }}>{fmt(t.active_power_kw)}</td>
-                      <td style={tdStyle}>{fmt(t.pf_r)}</td>
-                      <td style={tdStyle}>{fmt(t.pf_y)}</td>
-                      <td style={tdStyle}>{fmt(t.pf_b)}</td>
-                      <td style={{ ...tdStyle, color: '#a855f7', fontWeight: 600 }}>{fmt(t.power_factor)}</td>
-                      <td style={tdStyle}>{fmt(t.frequency_hz)}</td>
-                      <td style={tdStyle}>{fmt(t.kwh_r)}</td>
-                      <td style={tdStyle}>{fmt(t.kwh_y)}</td>
-                      <td style={tdStyle}>{fmt(t.kwh_b)}</td>
-                      <td style={{ ...tdStyle, color: '#f59e0b', fontWeight: 600 }}>{fmt(t.energy_kwh)}</td>
-                      <td style={tdStyle}>{fmt(t.run_hours)}</td>
-                      <td style={tdStyle}>
-                        <span style={{
-                          fontSize: 10,
-                          fontWeight: 700,
-                          padding: '2px 7px',
-                          borderRadius: 999,
-                          background: isRelayOn ? 'rgba(16,185,129,0.14)' : 'rgba(100,116,139,0.14)',
-                          color: isRelayOn ? '#059669' : '#64748b',
-                        }}>
-                          {isRelayOn ? 'ON' : 'OFF'}
-                        </span>
+            <div className="data-table-wrap" style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 0 }}>
+              <table className="data-table" style={{ fontSize: 11, fontVariantNumeric: 'tabular-nums', borderCollapse: 'collapse', width: '100%' }}>
+                <thead>
+                  <tr>
+                    {[
+                      'Timestamp (IST)',
+                      'VR', 'VY', 'VB', 'AVLN',
+                      'VRY', 'VYB', 'VRB', 'AVLL',
+                      'IR', 'IY', 'IB', 'AVGI',
+                      'kW R', 'kW Y', 'kW B', 'Total kW',
+                      'PF R', 'PF Y', 'PF B', 'Avg PF',
+                      'Freq',
+                      'kWh R', 'kWh Y', 'kWh B', 'Total kWh',
+                      'Run Hr',
+                      'Light Status',
+                    ].map((h) => (
+                      <th key={h} style={{ padding: '6px 7px', fontSize: 10.5, fontWeight: 600, whiteSpace: 'nowrap', border: '1px solid var(--border)' }}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {telemetry.map((t, i) => {
+                    const fmt = (v) => (v != null ? Number(v).toFixed(2) : '—');
+                    const isRelayOn = String(t.do0 || '').toUpperCase() === 'ON';
+                    const tdStyle = { padding: '5px 7px', fontSize: 11, whiteSpace: 'nowrap', border: '1px solid var(--border)' };
+                    return (
+                      <tr key={t.id || i}>
+                        <td style={tdStyle}>
+                          {t.timestamp
+                            ? new Date(t.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+                            : '—'}
+                        </td>
+                        <td style={{ ...tdStyle, color: '#ef4444' }}>{fmt(t.voltage_r)}</td>
+                        <td style={{ ...tdStyle, color: '#f59e0b' }}>{fmt(t.voltage_y)}</td>
+                        <td style={{ ...tdStyle, color: '#3b82f6' }}>{fmt(t.voltage_b)}</td>
+                        <td style={{ ...tdStyle, color: '#0ea5e9', fontWeight: 600 }}>{fmt(t.voltage_avg_ln)}</td>
+                        <td style={tdStyle}>{fmt(t.voltage_ry)}</td>
+                        <td style={tdStyle}>{fmt(t.voltage_yb)}</td>
+                        <td style={tdStyle}>{fmt(t.voltage_rb)}</td>
+                        <td style={{ ...tdStyle, fontWeight: 600 }}>{fmt(t.voltage_avg_ll)}</td>
+                        <td style={{ ...tdStyle, color: '#ef4444' }}>{fmt(t.current_r)}</td>
+                        <td style={{ ...tdStyle, color: '#f59e0b' }}>{fmt(t.current_y)}</td>
+                        <td style={{ ...tdStyle, color: '#3b82f6' }}>{fmt(t.current_b)}</td>
+                        <td style={{ ...tdStyle, color: '#10b981', fontWeight: 600 }}>{fmt(t.current_avg)}</td>
+                        <td style={tdStyle}>{fmt(t.kw_r)}</td>
+                        <td style={tdStyle}>{fmt(t.kw_y)}</td>
+                        <td style={tdStyle}>{fmt(t.kw_b)}</td>
+                        <td style={{ ...tdStyle, color: '#f97316', fontWeight: 600 }}>{fmt(t.active_power_kw)}</td>
+                        <td style={tdStyle}>{fmt(t.pf_r)}</td>
+                        <td style={tdStyle}>{fmt(t.pf_y)}</td>
+                        <td style={tdStyle}>{fmt(t.pf_b)}</td>
+                        <td style={{ ...tdStyle, color: '#a855f7', fontWeight: 600 }}>{fmt(t.power_factor)}</td>
+                        <td style={tdStyle}>{fmt(t.frequency_hz)}</td>
+                        <td style={tdStyle}>{fmt(t.kwh_r)}</td>
+                        <td style={tdStyle}>{fmt(t.kwh_y)}</td>
+                        <td style={tdStyle}>{fmt(t.kwh_b)}</td>
+                        <td style={{ ...tdStyle, color: '#f59e0b', fontWeight: 600 }}>{fmt(t.energy_kwh)}</td>
+                        <td style={tdStyle}>{fmt(t.run_hours)}</td>
+                        <td style={tdStyle}>
+                          <span style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            background: isRelayOn ? 'rgba(16,185,129,0.14)' : 'rgba(100,116,139,0.14)',
+                            color: isRelayOn ? '#059669' : '#64748b',
+                          }}>
+                            {isRelayOn ? 'ON' : 'OFF'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {telemetry.length === 0 && (
+                    <tr>
+                      <td colSpan={28} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)', fontSize: 12 }}>
+                        No historical telemetry records available for this CCMS station.
                       </td>
                     </tr>
-                  );
-                })}
-                {telemetry.length === 0 && (
-                  <tr>
-                    <td colSpan={28} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)', fontSize: 12 }}>
-                      No historical telemetry records available for this CCMS station.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
         );
       })()}
 
@@ -1725,10 +1792,10 @@ export default function CCMSDetail() {
 
         const seriesDefs = [
           { key: 'ccms_kwh', label: 'CCMS Meter (kWh)', color: '#2563eb' },
-          { key: 'ilm_kwh',  label: 'All ILM Sum (kWh)', color: '#10b981' },
+          { key: 'ilm_kwh', label: 'All ILM Sum (kWh)', color: '#10b981' },
           { key: 'diff_kwh', label: 'Difference (kWh)', color: '#f59e0b' },
-          { key: 'load_kw',  label: 'Avg Load (kW)', color: '#8b5cf6' },
-          { key: 'peak_kw',  label: 'Peak Load (kW)', color: '#ef4444' },
+          { key: 'load_kw', label: 'Avg Load (kW)', color: '#8b5cf6' },
+          { key: 'peak_kw', label: 'Peak Load (kW)', color: '#ef4444' },
         ];
 
         return (

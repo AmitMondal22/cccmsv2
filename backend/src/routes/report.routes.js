@@ -419,4 +419,182 @@ export default async function reportRoutes(fastify, opts) {
       limit: 1000,
     });
   });
+
+  // GET /api/reports/light-on-off — Daily Total Device Light ON & OFF Time (1 row per date)
+  fastify.get('/light-on-off', { preHandler: [fastify.authenticate] }, async (req) => {
+    const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const weekAgoIst = new Date(Date.now() - 6 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const fromStr = (req.query.from || weekAgoIst).slice(0, 10);
+    const toStr = (req.query.to || todayIst).slice(0, 10);
+    const { city_id, zone_id, ward_id, street_id, device_id } = req.query;
+
+    const devWhere = { status: 'active' };
+    if (device_id) devWhere.id = device_id;
+
+    const streetWhere = street_id ? { id: street_id } : undefined;
+    const wardWhere = ward_id ? { id: ward_id } : undefined;
+    const zoneWhere = zone_id ? { id: zone_id } : undefined;
+    const cityWhere = city_id ? { id: city_id } : undefined;
+
+    const devices = await Device.findAll({
+      where: devWhere,
+      attributes: ['id'],
+      include: [
+        {
+          model: Street,
+          as: 'street',
+          where: streetWhere,
+          required: !!(street_id || ward_id || zone_id || city_id),
+          attributes: ['id'],
+          include: [
+            {
+              model: Ward,
+              as: 'ward',
+              where: wardWhere,
+              required: !!(ward_id || zone_id || city_id),
+              attributes: ['id'],
+              include: [
+                {
+                  model: Zone,
+                  as: 'zone',
+                  where: zoneWhere,
+                  required: !!(zone_id || city_id),
+                  attributes: ['id'],
+                  include: [
+                    {
+                      model: City,
+                      as: 'city',
+                      where: cityWhere,
+                      required: !!city_id,
+                      attributes: ['id'],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const deviceIds = devices.map((d) => d.id);
+    const totalDevices = deviceIds.length;
+
+    // Build inclusive date list (YYYY-MM-DD) capped at 180 days
+    const startMs = new Date(`${fromStr}T00:00:00Z`).getTime();
+    const endMs = new Date(`${toStr}T00:00:00Z`).getTime();
+    const dates = [];
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= endMs) {
+      for (let t = startMs; t <= endMs && dates.length < 180; t += 864e5) {
+        dates.push(new Date(t).toISOString().slice(0, 10));
+      }
+    }
+
+    const fromBound = new Date(`${fromStr}T00:00:00+05:30`);
+    const toBound = new Date(`${toStr}T23:59:59.999+05:30`);
+
+    const telemetryRows = deviceIds.length > 0 && dates.length > 0
+      ? await Telemetry.findAll({
+          where: {
+            device_id: deviceIds,
+            server_timestamp: { [Op.between]: [fromBound, toBound] },
+          },
+          attributes: ['device_id', 'light_status', 'run_hours', 'kwh', 'server_timestamp'],
+          order: [['device_id', 'ASC'], ['server_timestamp', 'ASC']],
+          raw: true,
+        })
+      : [];
+
+    // Group telemetry rows by (istDate -> device_id -> rows[])
+    const byDateDevice = new Map();
+    for (const r of telemetryRows) {
+      const dt = new Date(r.server_timestamp).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      if (!byDateDevice.has(dt)) byDateDevice.set(dt, new Map());
+      const devMap = byDateDevice.get(dt);
+      const dk = String(r.device_id);
+      if (!devMap.has(dk)) devMap.set(dk, []);
+      devMap.get(dk).push(r);
+    }
+
+    const rows = dates.map((dateStr) => {
+      const devMap = byDateDevice.get(dateStr);
+      if (!devMap || devMap.size === 0) {
+        return {
+          date: dateStr,
+          totalDevices,
+          reportingDevices: 0,
+          totalOnHours: 0,
+          totalOffHours: 0,
+          avgOnHours: 0,
+          avgOffHours: 0,
+          totalKwh: 0,
+        };
+      }
+
+      let dayOnHours = 0;
+      let dayOffHours = 0;
+      let dayKwh = 0;
+
+      for (const devRows of devMap.values()) {
+        let devOn = 0;
+        if (devRows.length >= 2) {
+          for (let i = 0; i < devRows.length - 1; i++) {
+            const dtHrs = Math.min(
+              1.0,
+              Math.max(0, (new Date(devRows[i + 1].server_timestamp) - new Date(devRows[i].server_timestamp)) / 3600000)
+            );
+            if (Number(devRows[i].light_status) === 1) devOn += dtHrs;
+          }
+        }
+        // Fallback to run_hours delta if timestamp intervals yielded 0
+        if (devOn === 0 && devRows.length >= 2) {
+          const rhVals = devRows.map((x) => Number(x.run_hours)).filter((v) => Number.isFinite(v));
+          if (rhVals.length >= 2) {
+            devOn = Math.max(0, rhVals[rhVals.length - 1] - rhVals[0]);
+          }
+        }
+        devOn = Math.min(24, Math.max(0, devOn));
+        const devOff = Math.max(0, 24 - devOn);
+
+        dayOnHours += devOn;
+        dayOffHours += devOff;
+
+        const kwhVals = devRows.map((x) => Number(x.kwh)).filter((v) => Number.isFinite(v));
+        if (kwhVals.length >= 2) {
+          dayKwh += Math.max(0, kwhVals[kwhVals.length - 1] - kwhVals[0]);
+        } else if (kwhVals.length === 1) {
+          dayKwh += Math.max(0, kwhVals[0]);
+        }
+      }
+
+      const reportingDevices = devMap.size;
+      return {
+        date: dateStr,
+        totalDevices,
+        reportingDevices,
+        totalOnHours: +dayOnHours.toFixed(2),
+        totalOffHours: +dayOffHours.toFixed(2),
+        avgOnHours: +(dayOnHours / reportingDevices).toFixed(2),
+        avgOffHours: +(dayOffHours / reportingDevices).toFixed(2),
+        totalKwh: +dayKwh.toFixed(2),
+      };
+    });
+
+    const sumOn = rows.reduce((s, r) => s + r.totalOnHours, 0);
+    const sumOff = rows.reduce((s, r) => s + r.totalOffHours, 0);
+    const sumKwh = rows.reduce((s, r) => s + r.totalKwh, 0);
+
+    return {
+      summary: {
+        from: fromStr,
+        to: toStr,
+        totalDays: rows.length,
+        totalDevices,
+        totalOnHours: +sumOn.toFixed(2),
+        totalOffHours: +sumOff.toFixed(2),
+        totalKwh: +sumKwh.toFixed(2),
+      },
+      rows,
+    };
+  });
 }

@@ -1,7 +1,7 @@
 import dgram from 'dgram';
 import dotenv from 'dotenv';
 dotenv.config();
-import { Device, DeviceLatestState, Telemetry } from '../models/index.js';
+import { Device, DeviceLatestState, Telemetry, CCMS } from '../models/index.js';
 import { evaluateAlertRules } from '../services/alert.service.js';
 
 // ─── ANSI colour helpers ──────────────────────────────────────────────────────
@@ -448,6 +448,20 @@ export function startOfflineDetector() {
 
           if (newStatus === 'offline') {
             console.log(`⚠️ [OFFLINE DETECTOR] ${device.uid} (${device.name}) is now OFFLINE (last seen: ${diffMin.toFixed(1)} min ago)`);
+          }
+        }
+      }
+
+      // Check CCMS stations (offline if no data received in 15 minutes)
+      const CCMS_OFFLINE_MINUTES = 15;
+      const ccmsStations = await CCMS.findAll();
+      for (const ccms of ccmsStations) {
+        const diffMin = ccms.last_seen ? (now - new Date(ccms.last_seen)) / 60000 : Infinity;
+        const newCcmsStatus = diffMin > CCMS_OFFLINE_MINUTES ? 'offline' : 'online';
+        if (newCcmsStatus !== ccms.connectivity_status) {
+          await ccms.update({ connectivity_status: newCcmsStatus });
+          if (newCcmsStatus === 'offline') {
+            console.log(`⚠️ [OFFLINE DETECTOR] CCMS ${ccms.uid} (${ccms.name}) is now OFFLINE (no data for ${Number.isFinite(diffMin) ? `${diffMin.toFixed(1)} min` : 'never seen'})`);
           }
         }
       }

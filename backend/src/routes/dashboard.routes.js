@@ -11,6 +11,7 @@ export default async function dashboardRoutes(fastify, opts) {
       online,
       offline,
       warning,
+      faultDevices,
       activeFaults,
       openMaintenance,
     ] = await Promise.all([
@@ -20,6 +21,7 @@ export default async function dashboardRoutes(fastify, opts) {
       Device.count({ where: { connectivity_status: 'online', status: 'active' } }),
       Device.count({ where: { connectivity_status: 'offline', status: 'active' } }),
       Device.count({ where: { connectivity_status: 'warning', status: 'active' } }),
+      Device.count({ where: { health_status: 'fault', status: 'active' } }),
       Alert.count({ where: { status: { [Op.in]: ['open', 'acknowledged', 'assigned', 'in_progress'] } } }),
       MaintenanceTicket.count({ where: { status: { [Op.in]: ['open', 'assigned', 'in_progress', 'pending'] } } }),
     ]);
@@ -35,6 +37,7 @@ export default async function dashboardRoutes(fastify, opts) {
       online,
       offline,
       warning,
+      faultDevices,
       activeFaults,
       openMaintenance,
       energyToday: parseFloat(energyResult || 0).toFixed(2),

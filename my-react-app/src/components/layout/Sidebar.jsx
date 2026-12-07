@@ -90,6 +90,7 @@ const accordionGroups = [
       { to: '/reports/ccms',           icon: Network,       label: 'CCMS Reports',          permission: 'reports' },
       { to: '/reports/device',         icon: FileText,      label: 'Device Reports',        permission: 'reports' },
       { to: '/reports/device-changes', icon: History,       label: 'Device Change Reports', permission: 'reports' },
+      { to: '/reports/light-on-off',   icon: Clock,         label: 'Light ON/OFF Report',   permission: 'reports' },
       { to: '/reports/energy',         icon: Zap,           label: 'Energy Reports',        permission: 'reports' },
       { to: '/reports/fault',          icon: AlertTriangle, label: 'Fault Reports',         permission: 'reports' },
       { to: '/reports/maintenance',    icon: Wrench,        label: 'Maintenance Reports',   permission: 'reports' },

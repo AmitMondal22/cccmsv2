@@ -24,6 +24,7 @@ import WardReportPage from './pages/reports/WardReportPage.jsx';
 import CCMSReportPage from './pages/reports/CCMSReportPage.jsx';
 import DeviceReportPage from './pages/reports/DeviceReportPage.jsx';
 import DeviceChangeReportPage from './pages/reports/DeviceChangeReportPage.jsx';
+import LightOnOffReportPage from './pages/reports/LightOnOffReportPage.jsx';
 import EnergyReportPage from './pages/reports/EnergyReportPage.jsx';
 import FaultReportPage from './pages/reports/FaultReportPage.jsx';
 import MaintenanceReportPage from './pages/reports/MaintenanceReportPage.jsx';
@@ -137,6 +138,7 @@ function App() {
                 <Route path="reports/ccms"           element={<PermissionRoute permission="reports"><CCMSReportPage /></PermissionRoute>} />
                 <Route path="reports/device"         element={<PermissionRoute permission="reports"><DeviceReportPage /></PermissionRoute>} />
                 <Route path="reports/device-changes" element={<PermissionRoute permission="reports"><DeviceChangeReportPage /></PermissionRoute>} />
+                <Route path="reports/light-on-off"   element={<PermissionRoute permission="reports"><LightOnOffReportPage /></PermissionRoute>} />
                 <Route path="reports/energy"         element={<PermissionRoute permission="reports"><EnergyReportPage /></PermissionRoute>} />
                 <Route path="reports/fault"          element={<PermissionRoute permission="reports"><FaultReportPage /></PermissionRoute>} />
                 <Route path="reports/maintenance"    element={<PermissionRoute permission="reports"><MaintenanceReportPage /></PermissionRoute>} />

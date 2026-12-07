@@ -90,6 +90,7 @@ export default function CommandCenter() {
   const warning = kpis?.warning || 0;
   const offline = kpis?.offline || 0;
   const lightsOn = kpis?.lightsOn || 0;
+  const faultDevices = kpis?.faultDevices || 0;
   const activeFaults = kpis?.activeFaults || 0;
   // Availability = online + warning (partial connectivity) out of total
   const connectedDevices = online + warning;
@@ -99,11 +100,11 @@ export default function CommandCenter() {
   const healthData = useMemo(() => {
     const d = [];
     if (online > 0) d.push({ name: 'Online', value: online, fill: '#22c55e' });
+    if (warning > 0) d.push({ name: 'Warning', value: warning, fill: '#f59e0b' });
     if (offline > 0) d.push({ name: 'Offline', value: offline, fill: '#ef4444' });
-    if (activeFaults > 0) d.push({ name: 'Faults', value: activeFaults, fill: '#f97316' });
     if (d.length === 0) d.push({ name: 'No Devices', value: 1, fill: 'var(--border)' });
     return d;
-  }, [online, offline, activeFaults]);
+  }, [online, warning, offline]);
 
   const kpiCards = kpis ? [
     {
@@ -492,40 +493,76 @@ export default function CommandCenter() {
 
             {/* Chart 3: Fleet Health Donut */}
             <div className="card">
-              <div className="card-header">
+              <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
-                  <div className="card-title">Fleet Health</div>
-                  <div className="card-subtitle">Device status breakdown</div>
+                  {/* <div className="card-title">Fleet Health</div> */}
+                  <div className="card-subtitle">Device connectivity &amp; health status</div>
                 </div>
+                <span className="badge badge-online" style={{ fontSize: 11 }}>
+                  {availabilityPct}% Uptime
+                </span>
               </div>
-              <div style={{ padding: '8px 16px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                <ResponsiveContainer width="100%" height={130}>
-                  <PieChart>
-                    <Pie
-                      data={healthData}
-                      cx="50%" cy="50%"
-                      innerRadius={38}
-                      outerRadius={58}
-                      paddingAngle={2}
-                      dataKey="value"
-                    >
-                      {healthData.map((entry, i) => (
-                        <Cell key={i} fill={entry.fill} />
-                      ))}
-                    </Pie>
-                    <Tooltip contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+              <div style={{ padding: '8px 16px 14px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                <div style={{ position: 'relative', width: '100%', height: 140 }}>
+                  <ResponsiveContainer width="100%" height={140}>
+                    <PieChart>
+                      <Pie
+                        data={healthData}
+                        cx="50%" cy="50%"
+                        innerRadius={42}
+                        outerRadius={62}
+                        paddingAngle={2}
+                        dataKey="value"
+                      >
+                        {healthData.map((entry, i) => (
+                          <Cell key={i} fill={entry.fill} />
+                        ))}
+                      </Pie>
+                      <Tooltip contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.1 }}>
+                      {totalDevices}
+                    </div>
+                    <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 600 }}>DEVICES</div>
+                  </div>
+                </div>
+                <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 6 }}>
                   {[
-                    { label: 'Online', value: online, color: '#22c55e' },
-                    { label: 'Offline', value: offline, color: '#ef4444' },
-                    { label: 'Faults', value: activeFaults, color: '#f97316' },
+                    { label: 'Online', value: online, color: '#22c55e', path: '/devices' },
+                    { label: 'Warning', value: warning, color: '#f59e0b', path: '/devices' },
+                    { label: 'Offline', value: offline, color: '#ef4444', path: '/devices' },
+                    { label: 'Faults', value: faultDevices, color: '#f97316', path: '/alerts' },
                   ].map(item => (
-                    <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: item.color }} />
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{item.label}</span>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: item.color }}>{item.value}</span>
+                    <div
+                      key={item.label}
+                      onClick={() => navigate(item.path)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '5px 8px',
+                        borderRadius: 6,
+                        background: 'var(--bg-secondary)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text-secondary)' }}>
+                        <span style={{ width: 7, height: 7, borderRadius: '50%', background: item.color }} />
+                        {item.label}
+                      </span>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: item.color }}>{item.value}</span>
                     </div>
                   ))}
                 </div>
