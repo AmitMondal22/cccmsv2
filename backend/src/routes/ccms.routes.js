@@ -333,7 +333,11 @@ export default async function ccmsRoutes(fastify, opts) {
 
   // ── Create CCMS ─────────────────────────────────────────────────
   fastify.post('/', { preHandler: [fastify.authenticate] }, async (req, reply) => {
-    const ccms = await CCMS.create(req.body);
+    const payload = {
+      ...req.body,
+      street_id: req.body?.street_id ? parseInt(req.body.street_id, 10) : null,
+    };
+    const ccms = await CCMS.create(payload);
     try {
       await AuditLog.create({
         user_id: req.user?.id || 1,

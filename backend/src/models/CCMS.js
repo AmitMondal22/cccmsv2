@@ -6,6 +6,7 @@ const CCMS = sequelize.define('CCMS', {
   uid: { type: DataTypes.STRING(50), allowNull: false, unique: true },
   name: { type: DataTypes.STRING(200), allowNull: false },
   ward_id: { type: DataTypes.INTEGER, allowNull: false },
+  street_id: { type: DataTypes.INTEGER, allowNull: true },
 
   // Geographic coordinates for astronomical scheduling
   latitude: { type: DataTypes.DECIMAL(10, 6) },

@@ -85,6 +85,9 @@ FotaDeviceJob.belongsTo(Device, { foreignKey: 'device_id', as: 'device' });
 Ward.hasMany(CCMS, { foreignKey: 'ward_id', as: 'ccmsUnits' });
 CCMS.belongsTo(Ward, { foreignKey: 'ward_id', as: 'ward' });
 
+Street.hasMany(CCMS, { foreignKey: 'street_id', as: 'streetCcmsUnits', constraints: false });
+CCMS.belongsTo(Street, { foreignKey: 'street_id', as: 'street', constraints: false });
+
 CCMS.hasMany(DCU, { foreignKey: 'ccms_id', as: 'dcus' });
 DCU.belongsTo(CCMS, { foreignKey: 'ccms_id', as: 'ccms' });
 
