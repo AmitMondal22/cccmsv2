@@ -3,7 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Cpu, Zap, PowerOff, Wifi, WifiOff, AlertTriangle,
   Wrench, Battery, Clock, RefreshCw, Server, Activity, Gauge,
-  FolderKanban, ArrowRight, CheckCircle2, Globe, Building2, MapPin, Route,
+  FolderKanban, ArrowRight, CheckCircle2, Globe, Building2, MapPin, Route, Layers,
+  ChevronDown, ChevronRight, Search, ExternalLink,
 } from 'lucide-react';
 import { getProjectDashboard, getCityDashboard, getZoneDashboard, getWardDashboard, getStreetDashboard } from '../../api/organization.api.js';
 import {
@@ -37,6 +38,10 @@ export default function ProjectDashboard({ mode = 'project' }) {
   const [datePreset, setDatePreset] = useState('today');
   const [activeTab, setActiveTab] = useState('overview');
   const [faultStatusFilter, setFaultStatusFilter] = useState('all');
+  const [treeExpanded, setTreeExpanded] = useState({});
+  const [treeSelection, setTreeSelection] = useState({ zoneId: null, wardId: null, streetId: null, ccmsId: null, phase: null, deviceId: null });
+  const [hierSearch, setHierSearch] = useState('');
+  const [hierStatusFilter, setHierStatusFilter] = useState('all');
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -97,6 +102,32 @@ export default function ProjectDashboard({ mode = 'project' }) {
   const energySeries = data?.energySeries || [];
   const recentAlerts = data?.recentAlerts || [];
   const allFaults = data?.faults || [];
+
+  const filteredHierarchyDevices = useMemo(() => {
+    const q = hierSearch.trim().toLowerCase();
+    return devices.filter((d) => {
+      if (treeSelection.deviceId && String(d.id) !== String(treeSelection.deviceId)) return false;
+      if (treeSelection.zoneId && String(d.zone_id) !== String(treeSelection.zoneId)) return false;
+      if (treeSelection.wardId && String(d.ward_id) !== String(treeSelection.wardId)) return false;
+      if (treeSelection.streetId && String(d.street_id) !== String(treeSelection.streetId)) return false;
+      if (treeSelection.ccmsId && String(d.ccms_id || 'unassigned') !== String(treeSelection.ccmsId)) return false;
+      if (treeSelection.phase && (d.phase || 'R') !== treeSelection.phase) return false;
+      if (hierStatusFilter === 'online' && d.connectivity_status !== 'online') return false;
+      if (hierStatusFilter === 'offline' && d.connectivity_status !== 'offline') return false;
+      if (hierStatusFilter === 'on' && d.light_status !== 'on') return false;
+      if (hierStatusFilter === 'off' && d.light_status !== 'off') return false;
+      if (q) {
+        const hay = `${d.uid || ''} ${d.name || ''} ${d.zone_name || ''} ${d.ward_name || ''} ${d.street_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [devices, treeSelection, hierSearch, hierStatusFilter]);
+
+  const toggleTreeKey = (key) => {
+    setTreeExpanded(prev => ({ ...prev, [key]: prev[key] === false ? true : (prev[key] === undefined ? false : !prev[key]) }));
+  };
+  const hierarchyTree = data?.hierarchyTree || [];
   const filteredFaults = useMemo(() => {
     if (faultStatusFilter === 'open') {
       return allFaults.filter(f => f.status !== 'resolved');
@@ -350,7 +381,7 @@ export default function ProjectDashboard({ mode = 'project' }) {
         </button>
       </div>
 
-      {/* Dashboard Tabs: Overview / Faults */}
+      {/* Dashboard Tabs: Overview / Hierarchy / Faults */}
       <div className="tabs" style={{ marginBottom: 16 }}>
         <button
           type="button"
@@ -358,6 +389,14 @@ export default function ProjectDashboard({ mode = 'project' }) {
           onClick={() => setActiveTab('overview')}
         >
           Overview
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'hierarchy' ? 'active' : ''}`}
+          onClick={() => setActiveTab('hierarchy')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        >
+          <Layers size={14} /> Hierarchy ({devices.length} Devices)
         </button>
         <button
           type="button"
@@ -742,6 +781,384 @@ export default function ProjectDashboard({ mode = 'project' }) {
       </div>
         </>
       )}
+
+      {/* Hierarchy Tab — Full Location, CCMS, Phase & Device Tree + Devices Table */}
+      {activeTab === 'hierarchy' && (() => {
+        const emptySel = { zoneId: null, wardId: null, streetId: null, ccmsId: null, phase: null, deviceId: null };
+        const hasSelection = Object.values(treeSelection).some(Boolean);
+        const phaseMeta = [
+          { key: 'R', label: 'Phase R (Red)', dot: '#ef4444' },
+          { key: 'Y', label: 'Phase Y (Yellow)', dot: '#f59e0b' },
+          { key: 'B', label: 'Phase B (Blue)', dot: '#3b82f6' },
+        ];
+
+        const selectionTitle = treeSelection.deviceId
+          ? `${devices.find(d => String(d.id) === String(treeSelection.deviceId))?.uid || 'Device'} (${filteredHierarchyDevices.length})`
+          : treeSelection.phase
+            ? `Phase ${treeSelection.phase} Devices (${filteredHierarchyDevices.length})`
+            : treeSelection.ccmsId
+              ? `${ccmsList.find(c => String(c.id) === String(treeSelection.ccmsId))?.uid || 'CCMS'} Devices (${filteredHierarchyDevices.length})`
+              : treeSelection.streetId
+                ? `Street Devices (${filteredHierarchyDevices.length})`
+                : treeSelection.wardId
+                  ? `Ward Devices (${filteredHierarchyDevices.length})`
+                  : treeSelection.zoneId
+                    ? `Zone Devices (${filteredHierarchyDevices.length})`
+                    : `All Devices (${filteredHierarchyDevices.length})`;
+
+        const renderCcmsPhaseBranch = (ccmsObj, scopeDevs, keyPrefix) => {
+          const ccmsKey = `${keyPrefix}-ccms-${ccmsObj.id}`;
+          const isCcmsOpen = treeExpanded[ccmsKey] !== false;
+          const isCcmsSelected = treeSelection.ccmsId === String(ccmsObj.id) && !treeSelection.phase && !treeSelection.deviceId;
+          const cDevs = scopeDevs.filter(d => String(d.ccms_id) === String(ccmsObj.id));
+
+          return (
+            <div key={ccmsKey}>
+              <div
+                onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(ccmsObj.id) })}
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  padding: '5px 8px', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                  background: isCcmsSelected ? 'rgba(37,99,235,0.1)' : 'transparent',
+                  color: isCcmsSelected ? '#2563eb' : 'var(--text-primary)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span onClick={(e) => { e.stopPropagation(); toggleTreeKey(ccmsKey); }} style={{ display: 'inline-flex' }}>
+                    {isCcmsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  </span>
+                  <Server size={13} color="#2563eb" />
+                  <span>{ccmsObj.uid || ccmsObj.name}</span>
+                </div>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({cDevs.length})</span>
+              </div>
+
+              {isCcmsOpen && (
+                <div style={{ paddingLeft: 16, marginLeft: 12, borderLeft: '1px dashed var(--border)', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
+                  {phaseMeta.map((pm) => {
+                    const phKey = `${ccmsKey}-${pm.key}`;
+                    const phDevs = cDevs.filter(d => (d.phase || 'R') === pm.key);
+                    const isPhOpen = treeExpanded[phKey] !== undefined ? treeExpanded[phKey] : phDevs.length > 0;
+                    const isPhSelected = treeSelection.ccmsId === String(ccmsObj.id) && treeSelection.phase === pm.key && !treeSelection.deviceId;
+
+                    return (
+                      <div key={pm.key}>
+                        <div
+                          onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(ccmsObj.id), phase: pm.key })}
+                          style={{
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                            padding: '4px 6px', borderRadius: 6, cursor: 'pointer', fontSize: 11.5,
+                            background: isPhSelected ? 'rgba(37,99,235,0.08)' : 'transparent',
+                            fontWeight: isPhSelected ? 700 : 600,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <span onClick={(e) => { e.stopPropagation(); toggleTreeKey(phKey); }} style={{ display: 'inline-flex', color: 'var(--text-muted)' }}>
+                              {isPhOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                            </span>
+                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: pm.dot, display: 'inline-block' }} />
+                            <span>{pm.label}</span>
+                          </div>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>({phDevs.length})</span>
+                        </div>
+
+                        {isPhOpen && phDevs.length > 0 && (
+                          <div style={{ paddingLeft: 16, marginLeft: 10, borderLeft: '1px dashed var(--border)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            {phDevs.map((dev) => {
+                              const isDevSel = String(treeSelection.deviceId) === String(dev.id);
+                              return (
+                                <div
+                                  key={dev.id}
+                                  onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(ccmsObj.id), phase: pm.key, deviceId: dev.id })}
+                                  style={{
+                                    display: 'flex', alignItems: 'center', gap: 5, padding: '3px 6px', borderRadius: 5, cursor: 'pointer',
+                                    fontSize: 11, background: isDevSel ? 'rgba(37,99,235,0.1)' : 'transparent',
+                                    color: isDevSel ? '#2563eb' : 'var(--text-muted)', fontWeight: isDevSel ? 700 : 500,
+                                    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                                  }}
+                                  title={`${dev.uid} · ${dev.name}`}
+                                >
+                                  <span style={{ width: 5, height: 5, borderRadius: '50%', background: dev.connectivity_status === 'online' ? '#22c55e' : '#94a3b8', flexShrink: 0 }} />
+                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{dev.uid} · {dev.name}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        };
+
+        return (
+          <div style={{ display: 'grid', gridTemplateColumns: '300px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+            {/* Left: Full Hierarchy Tree (Zone -> Ward -> Street / CCMS -> Phase -> Device) */}
+            <div className="card" style={{ padding: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: 'var(--text-primary)' }}>Hierarchy Tree</div>
+                <Layers size={15} color="var(--text-muted)" />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {hierarchyTree.length === 0 && (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: 12, textAlign: 'center' }}>
+                    No hierarchy nodes found
+                  </div>
+                )}
+
+                {hierarchyTree.map((z, zi) => {
+                  const zKey = `zone-${z.id || zi}`;
+                  const isZOpen = treeExpanded[zKey] !== false;
+                  const zDevs = (z.wards || []).flatMap(w => (w.streets || []).flatMap(s => s.devices || []));
+                  const isZSelected = z.id && String(treeSelection.zoneId) === String(z.id) && !treeSelection.wardId && !treeSelection.streetId && !treeSelection.ccmsId;
+
+                  return (
+                    <div key={zKey}>
+                      {!isWard && !isStreet && (
+                        <div
+                          onClick={() => z.id && setTreeSelection({ ...emptySel, zoneId: z.id })}
+                          style={{
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                            padding: '6px 8px', borderRadius: 7, cursor: 'pointer', fontSize: 12.5, fontWeight: 800,
+                            background: isZSelected ? 'rgba(168,85,247,0.12)' : 'rgba(168,85,247,0.05)',
+                            color: isZSelected ? '#9333ea' : 'var(--text-primary)',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span onClick={(e) => { e.stopPropagation(); toggleTreeKey(zKey); }} style={{ display: 'inline-flex' }}>
+                              {isZOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                            </span>
+                            <Building2 size={14} color="#a855f7" />
+                            <span>{z.name}</span>
+                          </div>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({zDevs.length})</span>
+                        </div>
+                      )}
+
+                      {(isZOpen || isWard || isStreet) && (
+                        <div style={{ paddingLeft: (!isWard && !isStreet) ? 14 : 0, marginLeft: (!isWard && !isStreet) ? 10 : 0, borderLeft: (!isWard && !isStreet) ? '1px dashed var(--border)' : 'none', display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                          {(z.wards || []).map((w, wi) => {
+                            const wKey = `${zKey}-ward-${w.id || wi}`;
+                            const isWOpen = treeExpanded[wKey] !== false;
+                            const wDevs = (w.streets || []).flatMap(s => s.devices || []);
+                            const isWSelected = w.id && String(treeSelection.wardId) === String(w.id) && !treeSelection.streetId && !treeSelection.ccmsId;
+
+                            return (
+                              <div key={wKey}>
+                                {!isStreet && (
+                                  <div
+                                    onClick={() => w.id && setTreeSelection({ ...emptySel, wardId: w.id })}
+                                    style={{
+                                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                      padding: '5px 8px', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                                      background: isWSelected ? 'rgba(245,158,11,0.12)' : 'transparent',
+                                      color: isWSelected ? '#d97706' : 'var(--text-primary)',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                      <span onClick={(e) => { e.stopPropagation(); toggleTreeKey(wKey); }} style={{ display: 'inline-flex' }}>
+                                        {isWOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                                      </span>
+                                      <MapPin size={13} color="#f59e0b" />
+                                      <span>{w.name}</span>
+                                    </div>
+                                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({wDevs.length})</span>
+                                  </div>
+                                )}
+
+                                {(isWOpen || isStreet) && (
+                                  <div style={{ paddingLeft: !isStreet ? 14 : 0, marginLeft: !isStreet ? 10 : 0, borderLeft: !isStreet ? '1px dashed var(--border)' : 'none', display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 }}>
+                                    {(w.ccmsUnits || []).map((c) => renderCcmsPhaseBranch(c, wDevs, wKey))}
+
+                                    {(w.streets || []).map((st) => {
+                                      const stKey = `${wKey}-street-${st.id}`;
+                                      const isStOpen = treeExpanded[stKey] === true;
+                                      const isStSelected = String(treeSelection.streetId) === String(st.id) && !treeSelection.deviceId;
+                                      return (
+                                        <div key={stKey}>
+                                          <div
+                                            onClick={() => setTreeSelection({ ...emptySel, streetId: st.id })}
+                                            style={{
+                                              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                              padding: '5px 8px', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                                              background: isStSelected ? 'rgba(16,185,129,0.12)' : 'transparent',
+                                              color: isStSelected ? '#059669' : '#10b981',
+                                            }}
+                                          >
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                              <span onClick={(e) => { e.stopPropagation(); toggleTreeKey(stKey); }} style={{ display: 'inline-flex', color: 'var(--text-muted)' }}>
+                                                {isStOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                                              </span>
+                                              <Route size={12} />
+                                              <span>{st.name}</span>
+                                            </div>
+                                            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>({st.devices.length})</span>
+                                          </div>
+
+                                          {isStOpen && st.devices.length > 0 && (
+                                            <div style={{ paddingLeft: 16, marginLeft: 10, borderLeft: '1px dashed var(--border)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                              {st.devices.map((dev) => {
+                                                const isDevSel = String(treeSelection.deviceId) === String(dev.id);
+                                                return (
+                                                  <div
+                                                    key={dev.id}
+                                                    onClick={() => setTreeSelection({ ...emptySel, streetId: st.id, deviceId: dev.id })}
+                                                    style={{
+                                                      display: 'flex', alignItems: 'center', gap: 5, padding: '3px 6px', borderRadius: 5, cursor: 'pointer',
+                                                      fontSize: 11, background: isDevSel ? 'rgba(37,99,235,0.1)' : 'transparent',
+                                                      color: isDevSel ? '#2563eb' : 'var(--text-muted)', fontWeight: isDevSel ? 700 : 500,
+                                                      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                                                    }}
+                                                    title={`${dev.uid} · ${dev.name}`}
+                                                  >
+                                                    <span style={{ width: 5, height: 5, borderRadius: '50%', background: dev.connectivity_status === 'online' ? '#22c55e' : '#94a3b8', flexShrink: 0 }} />
+                                                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{dev.uid} · {dev.name}</span>
+                                                  </div>
+                                                );
+                                              })}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right: Devices Table */}
+            <div className="card">
+              <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div className="card-title">{selectionTitle}</div>
+                  {hasSelection && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setTreeSelection(emptySel)}
+                      style={{ fontSize: 11, padding: '2px 8px' }}
+                    >
+                      Show All
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative' }}>
+                    <Search size={13} style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="Search UID or name..."
+                      value={hierSearch}
+                      onChange={e => setHierSearch(e.target.value)}
+                      style={{ paddingLeft: 28, fontSize: 12, width: 190 }}
+                    />
+                  </div>
+                  <select
+                    className="form-select"
+                    value={hierStatusFilter}
+                    onChange={e => setHierStatusFilter(e.target.value)}
+                    style={{ fontSize: 12, width: 130 }}
+                  >
+                    <option value="all">All Status</option>
+                    <option value="online">Online</option>
+                    <option value="offline">Offline</option>
+                    <option value="on">Light ON</option>
+                    <option value="off">Light OFF</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm btn-icon"
+                    onClick={() => fetchDashboard(fromDate, toDate)}
+                    title="Refresh"
+                  >
+                    <RefreshCw size={13} className={fetching ? 'spin' : ''} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="data-table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>UID</th>
+                      <th>DEVICE NAME</th>
+                      <th>LOCATION</th>
+                      <th>PHASE</th>
+                      <th>STATUS</th>
+                      <th>LIGHT</th>
+                      <th>VOLTAGE (V)</th>
+                      <th>POWER (W)</th>
+                      <th>ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredHierarchyDevices.map((d) => {
+                      const ph = d.phase || 'R';
+                      const phColor = ph === 'R' ? '#ef4444' : ph === 'Y' ? '#f59e0b' : '#3b82f6';
+                      return (
+                        <tr key={d.id}>
+                          <td>
+                            <strong
+                              style={{ color: '#2563eb', cursor: 'pointer' }}
+                              onClick={() => navigate(`/devices/${d.id}`)}
+                            >
+                              {d.uid}
+                            </strong>
+                          </td>
+                          <td>{d.name}</td>
+                          <td className="dim" style={{ fontSize: 11.5 }}>
+                            {[d.zone_name, d.ward_name, d.street_name].filter(Boolean).join(' › ') || '—'}
+                          </td>
+                          <td style={{ color: phColor, fontWeight: 700 }}>Phase {ph}</td>
+                          <td>
+                            <span className={`badge badge-${d.connectivity_status === 'online' ? 'online' : 'offline'}`}>
+                              {d.connectivity_status === 'online' ? 'Online' : 'Offline'}
+                            </span>
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{(d.light_status || 'off').toUpperCase()}</td>
+                          <td>{Number(d.voltage || 0).toFixed(1)} V</td>
+                          <td>{Number(d.real_power || 0).toFixed(1)} W</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => navigate(`/devices/${d.id}`)}
+                              style={{ color: '#2563eb', border: 'none', background: 'transparent', fontWeight: 700, padding: '2px 6px' }}
+                            >
+                              Open <ExternalLink size={11} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredHierarchyDevices.length === 0 && (
+                      <tr>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
+                          No devices match the current selection
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Faults Tab — All Faults for this Project / City / Zone / Ward / Street */}
       {activeTab === 'faults' && (

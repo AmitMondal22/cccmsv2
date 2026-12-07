@@ -167,16 +167,45 @@ export default async function organizationRoutes(fastify, opts) {
       })
     );
 
+    const deviceLocMap = new Map();
+    for (const z of zones) {
+      for (const w of (z.wards || [])) {
+        for (const s of (w.streets || [])) {
+          for (const d of (s.devices || [])) {
+            deviceLocMap.set(String(d.id), {
+              zone_id: z.id || null,
+              zone_name: z.name || null,
+              ward_id: w.id || null,
+              ward_name: w.name || null,
+              street_id: s.id || null,
+              street_name: s.name || null,
+            });
+          }
+        }
+      }
+    }
+
     // Total ILM kWh across all devices in the project + populate ILM series buckets
     const deviceSummary = [];
     for (const d of allDevices) {
       const dRows = ilmRowsByDevice.get(String(d.id)) || [];
       const devKwh = calcDeltaKwh(dRows, 'kwh');
       ilmEnergyPeriod += devKwh;
+      const loc = deviceLocMap.get(String(d.id)) || {};
       deviceSummary.push({
         id: d.id,
         uid: d.uid,
         name: d.name,
+        ccms_id: d.ccms_id || null,
+        phase: d.phase || 'R',
+        zone_id: loc.zone_id,
+        zone_name: loc.zone_name,
+        ward_id: loc.ward_id,
+        ward_name: loc.ward_name,
+        street_id: loc.street_id,
+        street_name: loc.street_name,
+        voltage: Number(d.latestState?.voltage || 0),
+        real_power: Number(d.latestState?.real_power || 0),
         connectivity_status: d.connectivity_status,
         light_status: d.light_status,
         health_status: d.health_status,
@@ -265,6 +294,37 @@ export default async function organizationRoutes(fastify, opts) {
       return { id: street.id, name: street.name, code: street.code, ...summarizeDevices(sDevices) };
     });
 
+    const hierarchyTree = zones.map((zone) => ({
+      id: zone.id || null,
+      name: zone.name || 'Zone',
+      wards: (zone.wards || []).map((ward) => ({
+        id: ward.id || null,
+        name: ward.name || 'Ward',
+        ccmsUnits: (ward.ccmsUnits || []).map((c) => ({
+          id: c.id,
+          uid: c.uid,
+          name: c.name,
+          connectivity_status: c.connectivity_status,
+        })),
+        streets: (ward.streets || []).map((street) => ({
+          id: street.id,
+          name: street.name,
+          devices: (street.devices || [])
+            .filter(d => d.status === 'active')
+            .map((d) => ({
+              id: d.id,
+              uid: d.uid,
+              name: d.name,
+              ccms_id: d.ccms_id,
+              phase: d.phase,
+              connectivity_status: d.connectivity_status,
+              light_status: d.light_status,
+              health_status: d.health_status,
+            })),
+        })),
+      })),
+    }));
+
     return {
       counts: {
         zonesCount: zones.length,
@@ -292,6 +352,7 @@ export default async function organizationRoutes(fastify, opts) {
       wards: wardSummary,
       streets: streetSummary,
       devices: deviceSummary,
+      hierarchyTree,
       ccmsList,
       ccmsComparison,
       energySeries,
