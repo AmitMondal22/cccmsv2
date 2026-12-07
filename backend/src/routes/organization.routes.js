@@ -1,4 +1,5 @@
-import { Project, City, Zone, Ward, Street } from '../models/index.js';
+import { Project, City, Zone, Ward, Street, Device, DeviceLatestState, CCMS, CcmsTelemetry, Telemetry, Alert, MaintenanceTicket } from '../models/index.js';
+import { Op } from 'sequelize';
 
 export default async function organizationRoutes(fastify, opts) {
   // ── Projects ───────────────────────────────────────────────────
@@ -20,6 +21,284 @@ export default async function organizationRoutes(fastify, opts) {
     const p = await Project.findByPk(req.params.id);
     if (!p) return reply.status(404).send({ error: 'Not found' });
     await p.update({ status: 'inactive' }); return { success: true };
+  });
+
+  // ── Project Command-Center Dashboard ───────────────────────────
+  fastify.get('/projects/:id/dashboard', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const project = await Project.findByPk(req.params.id, {
+      include: [
+        {
+          model: City,
+          as: 'cities',
+          include: [
+            {
+              model: Zone,
+              as: 'zones',
+              include: [
+                {
+                  model: Ward,
+                  as: 'wards',
+                  include: [
+                    {
+                      model: Street,
+                      as: 'streets',
+                      include: [
+                        {
+                          model: Device,
+                          as: 'devices',
+                          include: [{ model: DeviceLatestState, as: 'latestState' }],
+                        },
+                      ],
+                    },
+                    { model: CCMS, as: 'ccmsUnits' },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    if (!project) return reply.status(404).send({ error: 'Project not found' });
+
+    const cities = project.cities || [];
+    const zones = cities.flatMap(c => c.zones || []);
+    const wards = zones.flatMap(z => z.wards || []);
+    const streets = wards.flatMap(w => w.streets || []);
+    const allDevices = streets.flatMap(s => s.devices || []).filter(d => d.status === 'active');
+    const deviceIds = allDevices.map(d => d.id);
+    const rawCcms = wards.flatMap(w => w.ccmsUnits || []);
+
+    const { from, to } = req.query;
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    const fromStr = from || todayStr;
+    const toStr = to || todayStr;
+    const fromDate = new Date(fromStr.includes('T') ? fromStr : `${fromStr}T00:00:00+05:30`);
+    const toDate = new Date(toStr.includes('T') ? toStr : `${toStr}T23:59:59.999+05:30`);
+    const singleDay = fromStr.slice(0, 10) === toStr.slice(0, 10);
+
+    let ccmsEnergyPeriod = 0;
+    let ilmEnergyPeriod = 0;
+    let ccmsActiveLoadKw = 0;
+    let ccmsPeakKw = 0;
+    let ccmsRunHours = 0;
+
+    // Fetch all ILM Telemetry in range for project devices once
+    const allIlmRows = deviceIds.length > 0
+      ? await Telemetry.findAll({
+          where: {
+            device_id: deviceIds,
+            server_timestamp: { [Op.between]: [fromDate, toDate] },
+          },
+          attributes: ['device_id', 'kwh', 'server_timestamp'],
+          order: [['server_timestamp', 'ASC']],
+          raw: true,
+        })
+      : [];
+
+    const ilmRowsByDevice = new Map();
+    for (const r of allIlmRows) {
+      const key = String(r.device_id);
+      if (!ilmRowsByDevice.has(key)) ilmRowsByDevice.set(key, []);
+      ilmRowsByDevice.get(key).push(r);
+    }
+
+    const calcDeltaKwh = (rows, field) => {
+      if (!rows || rows.length === 0) return 0;
+      const vals = rows.map(r => Number(r[field])).filter(v => Number.isFinite(v));
+      if (vals.length === 0) return 0;
+      if (vals.length === 1) return +vals[0].toFixed(2);
+      return Math.max(0, +(vals[vals.length - 1] - vals[0]).toFixed(2));
+    };
+
+    const seriesBuckets = new Map();
+    const bucketKeyOf = (dt) => {
+      const d = new Date(dt);
+      if (singleDay) {
+        const hh = d.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false });
+        return `${hh.padStart(2, '0')}:00`;
+      }
+      return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    };
+
+    const ccmsList = await Promise.all(
+      rawCcms.map(async (c) => {
+        const [latestTel, rangeRows] = await Promise.all([
+          CcmsTelemetry.findOne({
+            where: { ccms_id: c.id },
+            order: [['timestamp', 'DESC']],
+          }),
+          CcmsTelemetry.findAll({
+            where: {
+              ccms_id: c.id,
+              timestamp: { [Op.between]: [fromDate, toDate] },
+            },
+            attributes: ['timestamp', 'energy_kwh', 'active_power_kw', 'run_hours'],
+            order: [['timestamp', 'ASC']],
+            raw: true,
+          }),
+        ]);
+
+        const kwhPeriod = calcDeltaKwh(rangeRows, 'energy_kwh');
+        const maxRangeKw = rangeRows.reduce((mx, r) => Math.max(mx, Number(r.active_power_kw || 0)), 0);
+        const activeKw = Number(latestTel?.active_power_kw || 0);
+
+        const ccmsDevs = allDevices.filter(d => String(d.ccms_id) === String(c.id));
+        const ilmKwh = +ccmsDevs
+          .reduce((sum, d) => sum + calcDeltaKwh(ilmRowsByDevice.get(String(d.id)), 'kwh'), 0)
+          .toFixed(2);
+
+        // Populate energy series buckets from CCMS telemetry
+        if (rangeRows.length > 0) {
+          const byBucket = new Map();
+          for (const r of rangeRows) {
+            const bk = bucketKeyOf(r.timestamp);
+            if (!byBucket.has(bk)) byBucket.set(bk, []);
+            byBucket.get(bk).push(r);
+          }
+          for (const [bk, rows] of byBucket.entries()) {
+            if (!seriesBuckets.has(bk)) seriesBuckets.set(bk, { label: bk, ccmsKwh: 0, ilmKwh: 0 });
+            seriesBuckets.get(bk).ccmsKwh += calcDeltaKwh(rows, 'energy_kwh');
+          }
+        }
+
+        ccmsEnergyPeriod += kwhPeriod;
+        ccmsActiveLoadKw += activeKw;
+        ccmsPeakKw += maxRangeKw > 0 ? maxRangeKw : activeKw;
+        ccmsRunHours += Number(latestTel?.run_hours ?? c.burn_hours ?? 0);
+
+        return {
+          ...c.toJSON(),
+          kwh_today: +kwhPeriod.toFixed(2),
+          ilm_kwh: ilmKwh,
+          variance_kwh: +(kwhPeriod - ilmKwh).toFixed(2),
+          active_power_kw: +activeKw.toFixed(2),
+          latest_meter_kwh: Number(latestTel?.energy_kwh || 0),
+          latest_telemetry: latestTel,
+          device_count: ccmsDevs.length,
+        };
+      })
+    );
+
+    // Total ILM kWh across all devices in the project + populate ILM series buckets
+    for (const d of allDevices) {
+      const dRows = ilmRowsByDevice.get(String(d.id)) || [];
+      ilmEnergyPeriod += calcDeltaKwh(dRows, 'kwh');
+      if (dRows.length > 0) {
+        const byBucket = new Map();
+        for (const r of dRows) {
+          const bk = bucketKeyOf(r.server_timestamp);
+          if (!byBucket.has(bk)) byBucket.set(bk, []);
+          byBucket.get(bk).push(r);
+        }
+        for (const [bk, rows] of byBucket.entries()) {
+          if (!seriesBuckets.has(bk)) seriesBuckets.set(bk, { label: bk, ccmsKwh: 0, ilmKwh: 0 });
+          seriesBuckets.get(bk).ilmKwh += calcDeltaKwh(rows, 'kwh');
+        }
+      }
+    }
+
+    const energySeries = Array.from(seriesBuckets.values())
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map(b => ({
+        label: b.label,
+        ccmsKwh: +b.ccmsKwh.toFixed(2),
+        ilmKwh: +b.ilmKwh.toFixed(2),
+      }));
+
+    const ccmsComparison = ccmsList.map(c => ({
+      id: c.id,
+      uid: c.uid,
+      name: c.name,
+      ccmsKwh: c.kwh_today,
+      ilmKwh: c.ilm_kwh,
+      varianceKwh: c.variance_kwh,
+      deviceCount: c.device_count,
+    }));
+
+    const deviceRunHours = allDevices.reduce((sum, d) => sum + Number(d.latestState?.run_hours || 0), 0);
+    const deviceActiveKw = allDevices
+      .filter(d => d.light_status === 'on')
+      .reduce((sum, d) => sum + Number(d.latestState?.real_power || 0), 0) / 1000;
+
+    let activeFaults = 0;
+    let openMaintenance = 0;
+    let recentAlerts = [];
+    if (deviceIds.length > 0) {
+      [activeFaults, openMaintenance, recentAlerts] = await Promise.all([
+        Alert.count({ where: { device_id: deviceIds, status: { [Op.in]: ['open', 'acknowledged', 'assigned', 'in_progress'] } } }),
+        MaintenanceTicket.count({ where: { device_id: deviceIds, status: { [Op.in]: ['open', 'assigned', 'in_progress', 'pending'] } } }),
+        Alert.findAll({
+          where: { device_id: deviceIds, status: 'open' },
+          include: [{ model: Device, as: 'device', attributes: ['id', 'uid', 'name'] }],
+          order: [['detected_at', 'DESC']],
+          limit: 6,
+        }),
+      ]);
+    }
+
+    const energyToday = ccmsEnergyPeriod > 0 ? ccmsEnergyPeriod : ilmEnergyPeriod;
+    const runningHours = ccmsRunHours > 0 ? ccmsRunHours : deviceRunHours;
+    const currentActiveDemandKw = ccmsActiveLoadKw > 0 ? ccmsActiveLoadKw : deviceActiveKw;
+
+    const zoneSummary = zones.map((zone) => {
+      const zDevices = (zone.wards || []).flatMap(w => (w.streets || []).flatMap(s => s.devices || [])).filter(d => d.status === 'active');
+      return {
+        id: zone.id,
+        name: zone.name,
+        code: zone.code,
+        totalDevices: zDevices.length,
+        online: zDevices.filter(d => d.connectivity_status === 'online').length,
+        offline: zDevices.filter(d => d.connectivity_status === 'offline').length,
+        warning: zDevices.filter(d => d.connectivity_status === 'warning').length,
+        lightsOn: zDevices.filter(d => d.light_status === 'on').length,
+        lightsOff: zDevices.filter(d => d.light_status === 'off').length,
+        faults: zDevices.filter(d => d.health_status === 'fault').length,
+      };
+    });
+
+    return {
+      project: {
+        id: project.id,
+        name: project.name,
+        code: project.code,
+        client: project.client,
+        status: project.status,
+        start_date: project.start_date,
+        end_date: project.end_date,
+        citiesCount: cities.length,
+        zonesCount: zones.length,
+        wardsCount: wards.length,
+        streetsCount: streets.length,
+      },
+      kpis: {
+        totalCcms: ccmsList.length,
+        onlineCcms: ccmsList.filter(c => c.connectivity_status === 'online').length,
+        totalDevices: allDevices.length,
+        lightsOn: allDevices.filter(d => d.light_status === 'on').length,
+        lightsOff: allDevices.filter(d => d.light_status === 'off').length,
+        online: allDevices.filter(d => d.connectivity_status === 'online').length,
+        offline: allDevices.filter(d => d.connectivity_status === 'offline').length,
+        warning: allDevices.filter(d => d.connectivity_status === 'warning').length,
+        activeFaults,
+        openMaintenance,
+        energyToday: parseFloat(energyToday || 0).toFixed(2),
+        ccmsKwh: parseFloat(ccmsEnergyPeriod || 0).toFixed(2),
+        ilmKwh: parseFloat(ilmEnergyPeriod || 0).toFixed(2),
+        runningHours: parseFloat(runningHours || 0).toFixed(0),
+      },
+      range: { from: fromStr.slice(0, 10), to: toStr.slice(0, 10) },
+      zones: zoneSummary,
+      ccmsList,
+      ccmsComparison,
+      energySeries,
+      recentAlerts,
+      energySummary: {
+        currentActiveDemandKw: +currentActiveDemandKw.toFixed(2),
+        peakDemandKw: +(ccmsPeakKw > 0 ? ccmsPeakKw : currentActiveDemandKw).toFixed(2),
+      },
+    };
   });
 
   // ── Cities ─────────────────────────────────────────────────────

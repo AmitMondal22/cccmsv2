@@ -1,9 +1,9 @@
 // Generic org list page factory
 import { useState, useEffect } from 'react';
 import Modal from '../../components/common/Modal.jsx';
-import { Plus, Edit2 } from 'lucide-react';
+import { Plus, Edit2, Eye } from 'lucide-react';
 
-export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formFields, defaultForm, parentLabel, parentFetchFn, parentKey }) {
+export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formFields, defaultForm, parentLabel, parentFetchFn, parentKey, onView }) {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
@@ -44,7 +44,7 @@ export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formField
       {loading ? <div className="loading-spinner"><div className="spinner" /></div> : (
         <div className="data-table-wrap">
           <table className="data-table">
-            <thead><tr>{columns.map(c => <th key={c.label}>{c.label}</th>)}<th>Edit</th></tr></thead>
+            <thead><tr>{columns.map(c => <th key={c.label}>{c.label}</th>)}<th>{onView ? 'Actions' : 'Edit'}</th></tr></thead>
             <tbody>
               {data.map((row, i) => (
                 <tr key={i}>
@@ -54,9 +54,16 @@ export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formField
                     </td>
                   ))}
                   <td>
-                    <button className="btn btn-secondary btn-sm btn-icon" onClick={() => { setForm({ ...defaultForm, ...row }); setEditing(row.id); setModal(true); }}>
-                      <Edit2 size={12} />
-                    </button>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      {onView && (
+                        <button className="btn btn-primary btn-sm" onClick={() => onView(row)} title="View Dashboard">
+                          <Eye size={12} /> View
+                        </button>
+                      )}
+                      <button className="btn btn-secondary btn-sm btn-icon" onClick={() => { setForm({ ...defaultForm, ...row }); setEditing(row.id); setModal(true); }}>
+                        <Edit2 size={12} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

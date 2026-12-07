@@ -1,15 +1,30 @@
+import { useNavigate } from 'react-router-dom';
 import { OrgPage } from './OrgPage.jsx';
 import { getProjects, createProject, updateProject } from '../../api/organization.api.js';
 
 export default function Projects() {
+  const navigate = useNavigate();
+
   return (
     <OrgPage
       title="Projects"
       fetchFn={getProjects}
       createFn={createProject}
       updateFn={updateProject}
+      onView={(row) => navigate(`/org/projects/${row.id}`)}
       columns={[
-        { key: 'name', label: 'Name', render: r => <strong>{r.name}</strong> },
+        {
+          key: 'name',
+          label: 'Name',
+          render: r => (
+            <strong
+              style={{ color: 'var(--brand)', cursor: 'pointer' }}
+              onClick={() => navigate(`/org/projects/${r.id}`)}
+            >
+              {r.name}
+            </strong>
+          ),
+        },
         { key: 'code', label: 'Code', dim: true },
         { key: 'client', label: 'Client', dim: true },
         { key: 'status', label: 'Status', render: r => <span className={`badge badge-${r.status === 'active' ? 'online' : 'offline'}`}>{r.status}</span> },

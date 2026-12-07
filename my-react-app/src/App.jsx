@@ -23,6 +23,7 @@ import Users from './pages/admin/Users.jsx';
 import AuditLogs from './pages/admin/AuditLogs.jsx';
 import Settings from './pages/admin/Settings.jsx';
 import Projects from './pages/organization/Projects.jsx';
+import ProjectDashboard from './pages/organization/ProjectDashboard.jsx';
 import Cities from './pages/organization/Cities.jsx';
 import Zones from './pages/organization/Zones.jsx';
 import Wards from './pages/organization/Wards.jsx';
@@ -65,6 +66,8 @@ function App() {
 
                 {/* Organization */}
                 <Route path="org/projects" element={<Projects />} />
+                <Route path="org/projects/:id" element={<ProjectDashboard />} />
+                <Route path="projects/:id" element={<ProjectDashboard />} />
                 <Route path="org/cities"   element={<Cities />} />
                 <Route path="org/zones"    element={<Zones />} />
                 <Route path="org/wards"    element={<Wards />} />

@@ -1,6 +1,7 @@
 import client from './client.js';
 
 export const getProjects = () => client.get('/org/projects');
+export const getProjectDashboard = (id, params) => client.get(`/org/projects/${id}/dashboard`, { params });
 export const createProject = (data) => client.post('/org/projects', data);
 export const updateProject = (id, data) => client.put(`/org/projects/${id}`, data);
 
