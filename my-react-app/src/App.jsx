@@ -66,12 +66,20 @@ function App() {
 
                 {/* Organization */}
                 <Route path="org/projects" element={<Projects />} />
-                <Route path="org/projects/:id" element={<ProjectDashboard />} />
-                <Route path="projects/:id" element={<ProjectDashboard />} />
+                <Route path="org/projects/:id" element={<ProjectDashboard mode="project" />} />
+                <Route path="projects/:id" element={<ProjectDashboard mode="project" />} />
                 <Route path="org/cities"   element={<Cities />} />
+                <Route path="org/cities/:id" element={<ProjectDashboard mode="city" />} />
+                <Route path="cities/:id"   element={<ProjectDashboard mode="city" />} />
                 <Route path="org/zones"    element={<Zones />} />
+                <Route path="org/zones/:id" element={<ProjectDashboard mode="zone" />} />
+                <Route path="zones/:id"    element={<ProjectDashboard mode="zone" />} />
                 <Route path="org/wards"    element={<Wards />} />
+                <Route path="org/wards/:id" element={<ProjectDashboard mode="ward" />} />
+                <Route path="wards/:id"    element={<ProjectDashboard mode="ward" />} />
                 <Route path="org/streets"  element={<Streets />} />
+                <Route path="org/streets/:id" element={<ProjectDashboard mode="street" />} />
+                <Route path="streets/:id"  element={<ProjectDashboard mode="street" />} />
 
                 {/* CCMS Network */}
                 <Route path="ccms"     element={<CCMSList />} />

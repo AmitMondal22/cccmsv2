@@ -23,53 +23,39 @@ export default async function organizationRoutes(fastify, opts) {
     await p.update({ status: 'inactive' }); return { success: true };
   });
 
-  // ── Project Command-Center Dashboard ───────────────────────────
-  fastify.get('/projects/:id/dashboard', { preHandler: [fastify.authenticate] }, async (req, reply) => {
-    const project = await Project.findByPk(req.params.id, {
-      include: [
-        {
-          model: City,
-          as: 'cities',
-          include: [
-            {
-              model: Zone,
-              as: 'zones',
-              include: [
-                {
-                  model: Ward,
-                  as: 'wards',
-                  include: [
-                    {
-                      model: Street,
-                      as: 'streets',
-                      include: [
-                        {
-                          model: Device,
-                          as: 'devices',
-                          include: [{ model: DeviceLatestState, as: 'latestState' }],
-                        },
-                      ],
-                    },
-                    { model: CCMS, as: 'ccmsUnits' },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    });
-    if (!project) return reply.status(404).send({ error: 'Project not found' });
+  // Shared include tree & aggregator for Project and City Command-Center dashboards
+  const ZONE_TREE_INCLUDE = {
+    model: Zone,
+    as: 'zones',
+    include: [
+      {
+        model: Ward,
+        as: 'wards',
+        include: [
+          {
+            model: Street,
+            as: 'streets',
+            include: [
+              {
+                model: Device,
+                as: 'devices',
+                include: [{ model: DeviceLatestState, as: 'latestState' }],
+              },
+            ],
+          },
+          { model: CCMS, as: 'ccmsUnits' },
+        ],
+      },
+    ],
+  };
 
-    const cities = project.cities || [];
-    const zones = cities.flatMap(c => c.zones || []);
+  async function buildHierarchyDashboard({ zones, from, to }) {
     const wards = zones.flatMap(z => z.wards || []);
     const streets = wards.flatMap(w => w.streets || []);
     const allDevices = streets.flatMap(s => s.devices || []).filter(d => d.status === 'active');
     const deviceIds = allDevices.map(d => d.id);
     const rawCcms = wards.flatMap(w => w.ccmsUnits || []);
 
-    const { from, to } = req.query;
     const now = new Date();
     const todayStr = now.toISOString().split('T')[0];
     const fromStr = from || todayStr;
@@ -182,9 +168,20 @@ export default async function organizationRoutes(fastify, opts) {
     );
 
     // Total ILM kWh across all devices in the project + populate ILM series buckets
+    const deviceSummary = [];
     for (const d of allDevices) {
       const dRows = ilmRowsByDevice.get(String(d.id)) || [];
-      ilmEnergyPeriod += calcDeltaKwh(dRows, 'kwh');
+      const devKwh = calcDeltaKwh(dRows, 'kwh');
+      ilmEnergyPeriod += devKwh;
+      deviceSummary.push({
+        id: d.id,
+        uid: d.uid,
+        name: d.name,
+        connectivity_status: d.connectivity_status,
+        light_status: d.light_status,
+        health_status: d.health_status,
+        kwh: devKwh,
+      });
       if (dRows.length > 0) {
         const byBucket = new Map();
         for (const r of dRows) {
@@ -242,32 +239,33 @@ export default async function organizationRoutes(fastify, opts) {
     const runningHours = ccmsRunHours > 0 ? ccmsRunHours : deviceRunHours;
     const currentActiveDemandKw = ccmsActiveLoadKw > 0 ? ccmsActiveLoadKw : deviceActiveKw;
 
+    const summarizeDevices = (devs) => ({
+      totalDevices: devs.length,
+      online: devs.filter(d => d.connectivity_status === 'online').length,
+      offline: devs.filter(d => d.connectivity_status === 'offline').length,
+      warning: devs.filter(d => d.connectivity_status === 'warning').length,
+      lightsOn: devs.filter(d => d.light_status === 'on').length,
+      lightsOff: devs.filter(d => d.light_status === 'off').length,
+      faults: devs.filter(d => d.health_status === 'fault').length,
+    });
+
     const zoneSummary = zones.map((zone) => {
       const zDevices = (zone.wards || []).flatMap(w => (w.streets || []).flatMap(s => s.devices || [])).filter(d => d.status === 'active');
-      return {
-        id: zone.id,
-        name: zone.name,
-        code: zone.code,
-        totalDevices: zDevices.length,
-        online: zDevices.filter(d => d.connectivity_status === 'online').length,
-        offline: zDevices.filter(d => d.connectivity_status === 'offline').length,
-        warning: zDevices.filter(d => d.connectivity_status === 'warning').length,
-        lightsOn: zDevices.filter(d => d.light_status === 'on').length,
-        lightsOff: zDevices.filter(d => d.light_status === 'off').length,
-        faults: zDevices.filter(d => d.health_status === 'fault').length,
-      };
+      return { id: zone.id, name: zone.name, code: zone.code, ...summarizeDevices(zDevices) };
+    });
+
+    const wardSummary = wards.map((ward) => {
+      const wDevices = (ward.streets || []).flatMap(s => s.devices || []).filter(d => d.status === 'active');
+      return { id: ward.id, name: ward.name, code: ward.code, ...summarizeDevices(wDevices) };
+    });
+
+    const streetSummary = streets.map((street) => {
+      const sDevices = (street.devices || []).filter(d => d.status === 'active');
+      return { id: street.id, name: street.name, code: street.code, ...summarizeDevices(sDevices) };
     });
 
     return {
-      project: {
-        id: project.id,
-        name: project.name,
-        code: project.code,
-        client: project.client,
-        status: project.status,
-        start_date: project.start_date,
-        end_date: project.end_date,
-        citiesCount: cities.length,
+      counts: {
         zonesCount: zones.length,
         wardsCount: wards.length,
         streetsCount: streets.length,
@@ -290,6 +288,9 @@ export default async function organizationRoutes(fastify, opts) {
       },
       range: { from: fromStr.slice(0, 10), to: toStr.slice(0, 10) },
       zones: zoneSummary,
+      wards: wardSummary,
+      streets: streetSummary,
+      devices: deviceSummary,
       ccmsList,
       ccmsComparison,
       energySeries,
@@ -298,6 +299,140 @@ export default async function organizationRoutes(fastify, opts) {
         currentActiveDemandKw: +currentActiveDemandKw.toFixed(2),
         peakDemandKw: +(ccmsPeakKw > 0 ? ccmsPeakKw : currentActiveDemandKw).toFixed(2),
       },
+    };
+  }
+
+  // ── Project Command-Center Dashboard ───────────────────────────
+  fastify.get('/projects/:id/dashboard', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const project = await Project.findByPk(req.params.id, {
+      include: [{ model: City, as: 'cities', include: [ZONE_TREE_INCLUDE] }],
+    });
+    if (!project) return reply.status(404).send({ error: 'Project not found' });
+
+    const cities = project.cities || [];
+    const zones = cities.flatMap(c => c.zones || []);
+    const dash = await buildHierarchyDashboard({ zones, from: req.query.from, to: req.query.to });
+
+    return {
+      project: {
+        id: project.id,
+        name: project.name,
+        code: project.code,
+        client: project.client,
+        status: project.status,
+        start_date: project.start_date,
+        end_date: project.end_date,
+        citiesCount: cities.length,
+        ...dash.counts,
+      },
+      ...dash,
+    };
+  });
+
+  // ── City Command-Center Dashboard ──────────────────────────────
+  fastify.get('/cities/:id/dashboard', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const city = await City.findByPk(req.params.id, {
+      include: [{ model: Project, as: 'project' }, ZONE_TREE_INCLUDE],
+    });
+    if (!city) return reply.status(404).send({ error: 'City not found' });
+
+    const zones = city.zones || [];
+    const dash = await buildHierarchyDashboard({ zones, from: req.query.from, to: req.query.to });
+
+    return {
+      city: {
+        id: city.id,
+        name: city.name,
+        code: city.state || city.country || '',
+        client: city.project?.name ? `Project: ${city.project.name}` : (city.country || ''),
+        state: city.state,
+        country: city.country,
+        timezone: city.timezone,
+        status: city.status || 'active',
+        ...dash.counts,
+      },
+      ...dash,
+    };
+  });
+
+  // ── Zone Command-Center Dashboard ──────────────────────────────
+  fastify.get('/zones/:id/dashboard', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const zone = await Zone.findByPk(req.params.id, {
+      include: [{ model: City, as: 'city' }, ...ZONE_TREE_INCLUDE.include],
+    });
+    if (!zone) return reply.status(404).send({ error: 'Zone not found' });
+
+    const dash = await buildHierarchyDashboard({ zones: [zone], from: req.query.from, to: req.query.to });
+
+    return {
+      zone: {
+        id: zone.id,
+        name: zone.name,
+        code: zone.code,
+        client: zone.city?.name ? `City: ${zone.city.name}` : '',
+        description: zone.description,
+        status: zone.status || 'active',
+        ...dash.counts,
+      },
+      ...dash,
+    };
+  });
+
+  // ── Ward Command-Center Dashboard ──────────────────────────────
+  fastify.get('/wards/:id/dashboard', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const ward = await Ward.findByPk(req.params.id, {
+      include: [{ model: Zone, as: 'zone' }, ...ZONE_TREE_INCLUDE.include[0].include],
+    });
+    if (!ward) return reply.status(404).send({ error: 'Ward not found' });
+
+    const dash = await buildHierarchyDashboard({ zones: [{ wards: [ward] }], from: req.query.from, to: req.query.to });
+
+    return {
+      ward: {
+        id: ward.id,
+        name: ward.name,
+        code: ward.number || ward.code || '',
+        client: ward.zone?.name ? `Zone: ${ward.zone.name}` : '',
+        description: ward.description,
+        status: ward.status || 'active',
+        ...dash.counts,
+      },
+      ...dash,
+    };
+  });
+
+  // ── Street Command-Center Dashboard ────────────────────────────
+  fastify.get('/streets/:id/dashboard', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const street = await Street.findByPk(req.params.id, {
+      include: [
+        { model: Ward, as: 'ward', include: [{ model: CCMS, as: 'ccmsUnits' }] },
+        { model: Device, as: 'devices', include: [{ model: DeviceLatestState, as: 'latestState' }] },
+      ],
+    });
+    if (!street) return reply.status(404).send({ error: 'Street not found' });
+
+    const streetDeviceCcmsIds = new Set((street.devices || []).map(d => String(d.ccms_id)).filter(Boolean));
+    const streetCcms = (street.ward?.ccmsUnits || []).filter(
+      c => streetDeviceCcmsIds.size === 0 || streetDeviceCcmsIds.has(String(c.id))
+    );
+
+    const dash = await buildHierarchyDashboard({
+      zones: [{ wards: [{ streets: [street], ccmsUnits: streetCcms }] }],
+      from: req.query.from,
+      to: req.query.to,
+    });
+
+    return {
+      street: {
+        id: street.id,
+        name: street.name,
+        code: street.code || '',
+        client: street.ward?.name ? `Ward: ${street.ward.name}` : '',
+        description: street.description,
+        status: street.status || 'active',
+        ...dash.counts,
+      },
+      ...dash,
     };
   });
 

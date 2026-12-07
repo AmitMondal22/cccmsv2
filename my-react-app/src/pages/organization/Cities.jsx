@@ -1,11 +1,27 @@
+import { useNavigate } from 'react-router-dom';
 import { OrgPage } from './OrgPage.jsx';
 import { getCities, createCity, updateCity, getProjects } from '../../api/organization.api.js';
+
 export default function Cities() {
+  const navigate = useNavigate();
+
   return (
     <OrgPage title="Cities" fetchFn={getCities} createFn={createCity} updateFn={updateCity}
       parentLabel="Project" parentFetchFn={getProjects} parentKey="project_id"
+      onView={(row) => navigate(`/org/cities/${row.id}`)}
       columns={[
-        { key: 'name', label: 'Name', render: r => <strong>{r.name}</strong> },
+        {
+          key: 'name',
+          label: 'Name',
+          render: r => (
+            <strong
+              style={{ color: 'var(--brand)', cursor: 'pointer' }}
+              onClick={() => navigate(`/org/cities/${r.id}`)}
+            >
+              {r.name}
+            </strong>
+          ),
+        },
         { key: 'state', label: 'State', dim: true },
         { key: '_project', label: 'Project', dim: true, render: r => r.project?.name || '—' },
         { key: 'timezone', label: 'Timezone', dim: true },

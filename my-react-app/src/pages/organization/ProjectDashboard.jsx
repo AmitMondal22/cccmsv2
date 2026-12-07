@@ -3,9 +3,9 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Cpu, Zap, PowerOff, Wifi, WifiOff, AlertTriangle,
   Wrench, Battery, Clock, RefreshCw, Server, Activity, Gauge,
-  FolderKanban, ArrowRight, CheckCircle2,
+  FolderKanban, ArrowRight, CheckCircle2, Globe, Building2, MapPin, Route,
 } from 'lucide-react';
-import { getProjectDashboard } from '../../api/organization.api.js';
+import { getProjectDashboard, getCityDashboard, getZoneDashboard, getWardDashboard, getStreetDashboard } from '../../api/organization.api.js';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell,
@@ -20,7 +20,14 @@ function timeAgo(date) {
   return new Date(date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
 }
 
-export default function ProjectDashboard() {
+export default function ProjectDashboard({ mode = 'project' }) {
+  const isCity = mode === 'city';
+  const isZone = mode === 'zone';
+  const isWard = mode === 'ward';
+  const isStreet = mode === 'street';
+  const backPath = isStreet ? '/org/streets' : isWard ? '/org/wards' : isZone ? '/org/zones' : isCity ? '/org/cities' : '/org/projects';
+  const backLabel = isStreet ? 'Streets' : isWard ? 'Wards' : isZone ? 'Zones' : isCity ? 'Cities' : 'Projects';
+  const entityLabel = isStreet ? 'Street' : isWard ? 'Ward' : isZone ? 'Zone' : isCity ? 'City' : 'Project';
   const { id } = useParams();
   const navigate = useNavigate();
 
@@ -38,17 +45,18 @@ export default function ProjectDashboard() {
   const fetchDashboard = useCallback(async (from = fromDate, to = toDate) => {
     setFetching(true);
     try {
-      const res = await getProjectDashboard(id, { from, to });
+      const fetcher = isStreet ? getStreetDashboard : isWard ? getWardDashboard : isZone ? getZoneDashboard : isCity ? getCityDashboard : getProjectDashboard;
+      const res = await fetcher(id, { from, to });
       setData(res.data);
       setError('');
       setLastRefresh(new Date());
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load project dashboard');
+      setError(err.response?.data?.error || `Failed to load ${entityLabel.toLowerCase()} dashboard`);
     } finally {
       setLoading(false);
       setFetching(false);
     }
-  }, [id, fromDate, toDate]);
+  }, [id, isCity, isZone, isWard, isStreet, entityLabel, fromDate, toDate]);
 
   useEffect(() => {
     fetchDashboard(fromDate, toDate);
@@ -76,9 +84,12 @@ export default function ProjectDashboard() {
     fetchDashboard(f, to);
   };
 
-  const project = data?.project;
+  const project = isStreet ? data?.street : isWard ? data?.ward : isZone ? data?.zone : isCity ? data?.city : data?.project;
   const kpis = data?.kpis;
   const zones = data?.zones || [];
+  const wards = data?.wards || [];
+  const streets = data?.streets || [];
+  const devices = data?.devices || [];
   const ccmsList = data?.ccmsList || [];
   const ccmsComparison = data?.ccmsComparison || [];
   const energySeries = data?.energySeries || [];
@@ -107,7 +118,7 @@ export default function ProjectDashboard() {
   if (loading) {
     return (
       <div className="loading-spinner">
-        <div className="spinner" /> Loading Project Command Center...
+        <div className="spinner" /> Loading {entityLabel} Command Center...
       </div>
     );
   }
@@ -115,9 +126,9 @@ export default function ProjectDashboard() {
   if (error || !project) {
     return (
       <div className="card" style={{ padding: 32, textAlign: 'center' }}>
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>{error || 'Project not found'}</div>
-        <button className="btn btn-secondary btn-sm" onClick={() => navigate('/org/projects')}>
-          <ArrowLeft size={14} /> Back to Projects
+        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>{error || `${entityLabel} not found`}</div>
+        <button className="btn btn-secondary btn-sm" onClick={() => navigate(backPath)}>
+          <ArrowLeft size={14} /> Back to {backLabel}
         </button>
       </div>
     );
@@ -129,7 +140,7 @@ export default function ProjectDashboard() {
       label: isTodayOnly ? 'Today kWh (CCMS)' : 'Period CCMS kWh',
       value: Number(kpis?.ccmsKwh ?? kpis?.energyToday ?? 0).toFixed(2),
       unit: 'kWh',
-      sub: `≈ ₹${(parseFloat(kpis?.ccmsKwh ?? kpis?.energyToday ?? 0) * 7.5).toFixed(0)} @ ₹7.50/kWh`,
+      sub: `Metered across ${kpis?.totalCcms ?? ccmsList.length} CCMS`,
       iconBg: 'rgba(56, 189, 248, 0.14)',
       iconColor: '#38bdf8',
       accent: '#38bdf8',
@@ -301,11 +312,11 @@ export default function ProjectDashboard() {
       <div className="page-header">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 4 }}>
-            <button className="btn btn-secondary btn-sm" onClick={() => navigate('/org/projects')}>
-              <ArrowLeft size={13} /> Projects
+            <button className="btn btn-secondary btn-sm" onClick={() => navigate(backPath)}>
+              <ArrowLeft size={13} /> {backLabel}
             </button>
             <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-              <FolderKanban size={20} color="var(--brand)" /> {project.name}
+              {isStreet ? <Route size={20} color="var(--brand)" /> : isWard ? <MapPin size={20} color="var(--brand)" /> : isZone ? <Building2 size={20} color="var(--brand)" /> : isCity ? <Globe size={20} color="var(--brand)" /> : <FolderKanban size={20} color="var(--brand)" />} {project.name}
             </h1>
             {project.code && <span className="badge badge-info">{project.code}</span>}
             <span className={`badge badge-${project.status === 'active' ? 'online' : 'offline'}`}>
@@ -313,8 +324,12 @@ export default function ProjectDashboard() {
             </span>
           </div>
           <p className="page-subtitle">
-            {project.client ? `Client: ${project.client} · ` : ''}
-            {project.citiesCount} Cities · {project.zonesCount} Zones · {project.wardsCount} Wards · {project.streetsCount} Streets · Updated {timeAgo(lastRefresh)}
+            {project.client ? `${(isCity || isZone || isWard || isStreet) ? project.client : `Client: ${project.client}`} · ` : ''}
+            {!isCity && !isZone && !isWard && !isStreet && project.citiesCount != null ? `${project.citiesCount} Cities · ` : ''}
+            {!isZone && !isWard && !isStreet && project.zonesCount != null ? `${project.zonesCount} Zones · ` : ''}
+            {!isWard && !isStreet && project.wardsCount != null ? `${project.wardsCount} Wards · ` : ''}
+            {!isStreet && project.streetsCount != null ? `${project.streetsCount} Streets · ` : ''}
+            Updated {timeAgo(lastRefresh)}
           </p>
         </div>
 
@@ -567,36 +582,79 @@ export default function ProjectDashboard() {
         <div className="card">
           <div className="card-header">
             <div>
-              <div className="card-title">Zone Breakdown ({zones.length})</div>
-              <div className="card-subtitle">Device status across project zones</div>
+              <div className="card-title">
+                {isStreet ? `Street ILM Devices (${devices.length})` : isWard ? `Street Breakdown (${streets.length})` : isZone ? `Ward Breakdown (${wards.length})` : `Zone Breakdown (${zones.length})`}
+              </div>
+              <div className="card-subtitle">
+                Device status across {isStreet ? 'this street' : isWard ? 'ward streets' : isZone ? 'zone wards' : `${entityLabel.toLowerCase()} zones`}
+              </div>
             </div>
           </div>
           <div className="data-table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Zone</th>
-                  <th>Devices</th>
-                  <th>Online</th>
-                  <th>Lights ON</th>
-                  <th>Faults</th>
-                </tr>
-              </thead>
-              <tbody>
-                {zones.map((z) => (
-                  <tr key={z.id}>
-                    <td><strong>{z.name}</strong></td>
-                    <td>{z.totalDevices}</td>
-                    <td style={{ color: '#22c55e', fontWeight: 600 }}>{z.online}</td>
-                    <td style={{ color: '#f59e0b', fontWeight: 600 }}>{z.lightsOn}</td>
-                    <td style={{ color: z.faults > 0 ? '#ef4444' : 'var(--text-muted)', fontWeight: 600 }}>{z.faults}</td>
+            {isStreet ? (
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Device</th>
+                    <th>Status</th>
+                    <th>Light</th>
+                    <th>kWh</th>
+                    <th>Health</th>
                   </tr>
-                ))}
-                {zones.length === 0 && (
-                  <tr><td colSpan={5} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>No zones under this project</td></tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {devices.map((d) => (
+                    <tr key={d.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/devices/${d.id}`)}>
+                      <td>
+                        <div style={{ fontWeight: 700, color: 'var(--brand)' }}>{d.uid}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{d.name}</div>
+                      </td>
+                      <td>
+                        <span className={`badge badge-${d.connectivity_status === 'online' ? 'online' : 'offline'}`}>
+                          {d.connectivity_status}
+                        </span>
+                      </td>
+                      <td style={{ color: d.light_status === 'on' ? '#f59e0b' : 'var(--text-muted)', fontWeight: 600 }}>
+                        {(d.light_status || 'off').toUpperCase()}
+                      </td>
+                      <td style={{ color: '#10b981', fontWeight: 700 }}>{Number(d.kwh || 0).toFixed(2)}</td>
+                      <td style={{ color: d.health_status === 'fault' ? '#ef4444' : '#22c55e', fontWeight: 600 }}>
+                        {(d.health_status || 'ok').toUpperCase()}
+                      </td>
+                    </tr>
+                  ))}
+                  {devices.length === 0 && (
+                    <tr><td colSpan={5} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>No devices on this street</td></tr>
+                  )}
+                </tbody>
+              </table>
+            ) : (
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{isWard ? 'Street' : isZone ? 'Ward' : 'Zone'}</th>
+                    <th>Devices</th>
+                    <th>Online</th>
+                    <th>Lights ON</th>
+                    <th>Faults</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(isWard ? streets : isZone ? wards : zones).map((z) => (
+                    <tr key={z.id}>
+                      <td><strong>{z.name}</strong></td>
+                      <td>{z.totalDevices}</td>
+                      <td style={{ color: '#22c55e', fontWeight: 600 }}>{z.online}</td>
+                      <td style={{ color: '#f59e0b', fontWeight: 600 }}>{z.lightsOn}</td>
+                      <td style={{ color: z.faults > 0 ? '#ef4444' : 'var(--text-muted)', fontWeight: 600 }}>{z.faults}</td>
+                    </tr>
+                  ))}
+                  {(isWard ? streets : isZone ? wards : zones).length === 0 && (
+                    <tr><td colSpan={5} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>No {isWard ? 'streets' : isZone ? 'wards' : 'zones'} under this {entityLabel.toLowerCase()}</td></tr>
+                  )}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
       </div>
