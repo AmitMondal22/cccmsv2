@@ -35,6 +35,8 @@ export default function ProjectDashboard({ mode = 'project' }) {
   const [fromDate, setFromDate] = useState(todayStr);
   const [toDate, setToDate] = useState(todayStr);
   const [datePreset, setDatePreset] = useState('today');
+  const [activeTab, setActiveTab] = useState('overview');
+  const [faultStatusFilter, setFaultStatusFilter] = useState('all');
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -94,6 +96,16 @@ export default function ProjectDashboard({ mode = 'project' }) {
   const ccmsComparison = data?.ccmsComparison || [];
   const energySeries = data?.energySeries || [];
   const recentAlerts = data?.recentAlerts || [];
+  const allFaults = data?.faults || [];
+  const filteredFaults = useMemo(() => {
+    if (faultStatusFilter === 'open') {
+      return allFaults.filter(f => f.status !== 'resolved');
+    }
+    if (faultStatusFilter === 'resolved') {
+      return allFaults.filter(f => f.status === 'resolved');
+    }
+    return allFaults;
+  }, [allFaults, faultStatusFilter]);
   const energySummary = data?.energySummary || {};
 
   const totalDevices = kpis?.totalDevices || 0;
@@ -337,6 +349,33 @@ export default function ProjectDashboard({ mode = 'project' }) {
           <RefreshCw size={13} className={fetching ? 'spin' : ''} /> Refresh
         </button>
       </div>
+
+      {/* Dashboard Tabs: Overview / Faults */}
+      <div className="tabs" style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
+          onClick={() => setActiveTab('overview')}
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'faults' ? 'active' : ''}`}
+          onClick={() => setActiveTab('faults')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        >
+          <AlertTriangle size={14} /> Faults ({allFaults.length})
+          {activeFaults > 0 && (
+            <span className="badge badge-fault" style={{ fontSize: 10, padding: '1px 6px' }}>
+              {activeFaults} open
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === 'overview' && (
+        <>
 
       {/* Date Range Filter Bar (From Date / To Date + Go) */}
       <div className="card" style={{ padding: '12px 16px', marginBottom: 16 }}>
@@ -701,6 +740,77 @@ export default function ProjectDashboard({ mode = 'project' }) {
           </div>
         )}
       </div>
+        </>
+      )}
+
+      {/* Faults Tab — All Faults for this Project / City / Zone / Ward / Street */}
+      {activeTab === 'faults' && (
+        <div className="card">
+          <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <div className="card-title">All Faults &amp; Alarms ({filteredFaults.length})</div>
+              <div className="card-subtitle">Complete fault history across all devices under {project.name}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {[
+                { key: 'all', label: `All (${allFaults.length})` },
+                { key: 'open', label: `Open / Active (${allFaults.filter(f => f.status !== 'resolved').length})` },
+                { key: 'resolved', label: `Resolved (${allFaults.filter(f => f.status === 'resolved').length})` },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={`btn btn-sm ${faultStatusFilter === opt.key ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setFaultStatusFilter(opt.key)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {filteredFaults.length === 0 ? (
+            <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+              <CheckCircle2 size={16} color="#22c55e" /> No faults found in this category
+            </div>
+          ) : (
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Device</th>
+                    <th>Fault Type</th>
+                    <th>Severity</th>
+                    <th>Message</th>
+                    <th>Status</th>
+                    <th>Detected At (IST)</th>
+                    <th>Resolved At (IST)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredFaults.map((a) => (
+                    <tr key={a.id} style={{ cursor: 'pointer' }} onClick={() => a.device_id && navigate(`/devices/${a.device_id}`)}>
+                      <td>
+                        <strong style={{ color: 'var(--brand)' }}>{a.device?.uid || `#${a.device_id}`}</strong>
+                        {a.device?.name && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{a.device.name}</div>}
+                      </td>
+                      <td>{a.alert_type}</td>
+                      <td><span className="badge badge-fault">{a.severity}</span></td>
+                      <td className="dim">{a.message}</td>
+                      <td>
+                        <span className={`badge badge-${a.status === 'resolved' ? 'online' : 'fault'}`}>
+                          {a.status}
+                        </span>
+                      </td>
+                      <td className="dim">{a.detected_at ? new Date(a.detected_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}</td>
+                      <td className="dim">{a.resolved_at ? new Date(a.resolved_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

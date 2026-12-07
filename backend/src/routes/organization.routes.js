@@ -221,19 +221,20 @@ export default async function organizationRoutes(fastify, opts) {
 
     let activeFaults = 0;
     let openMaintenance = 0;
-    let recentAlerts = [];
+    let allFaults = [];
     if (deviceIds.length > 0) {
-      [activeFaults, openMaintenance, recentAlerts] = await Promise.all([
+      [activeFaults, openMaintenance, allFaults] = await Promise.all([
         Alert.count({ where: { device_id: deviceIds, status: { [Op.in]: ['open', 'acknowledged', 'assigned', 'in_progress'] } } }),
         MaintenanceTicket.count({ where: { device_id: deviceIds, status: { [Op.in]: ['open', 'assigned', 'in_progress', 'pending'] } } }),
         Alert.findAll({
-          where: { device_id: deviceIds, status: 'open' },
+          where: { device_id: deviceIds },
           include: [{ model: Device, as: 'device', attributes: ['id', 'uid', 'name'] }],
           order: [['detected_at', 'DESC']],
-          limit: 6,
+          limit: 500,
         }),
       ]);
     }
+    const recentAlerts = allFaults.filter(a => a.status === 'open').slice(0, 6);
 
     const energyToday = ccmsEnergyPeriod > 0 ? ccmsEnergyPeriod : ilmEnergyPeriod;
     const runningHours = ccmsRunHours > 0 ? ccmsRunHours : deviceRunHours;
@@ -295,6 +296,7 @@ export default async function organizationRoutes(fastify, opts) {
       ccmsComparison,
       energySeries,
       recentAlerts,
+      faults: allFaults,
       energySummary: {
         currentActiveDemandKw: +currentActiveDemandKw.toFixed(2),
         peakDemandKw: +(ccmsPeakKw > 0 ? ccmsPeakKw : currentActiveDemandKw).toFixed(2),
