@@ -5,7 +5,7 @@ import {
   Sun, Clock, Sliders, ChevronRight, MapPin, Server,
   AlertTriangle, CheckCircle, Cpu, Zap, Activity, ArrowRight,
   Filter, X, Check, ShieldAlert, Sparkles, Compass, Settings,
-  History
+  History, Pencil
 } from 'lucide-react';
 
 import { getCCMSList, createCCMS, updateCCMS, getCCMSActivity } from '../../api/ccms.api.js';
@@ -79,6 +79,7 @@ const defaultFormData = {
   manual_off_time: '05:30',
   dim_level: 100,
   energy_rate_kwh: 8.50,
+  status: 'active',
   notes: '',
 };
 
@@ -90,8 +91,9 @@ export default function CCMSList() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [modeFilter, setModeFilter] = useState('all');
 
-  // Add Station Modal State
+  // Add / Edit Station Modal State
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingCcms, setEditingCcms] = useState(null);
   const [addForm, setAddForm] = useState(defaultFormData);
   const [savingAdd, setSavingAdd] = useState(false);
   const [addError, setAddError] = useState('');
@@ -158,9 +160,10 @@ export default function CCMSList() {
     devices: totalDevices,
   };
 
-  // ── Open Add Station Modal (Provisioning only) ────────────────────────
+  // ── Open Add / Edit Station Modal ─────────────────────────────────────
   const openCreateModal = () => {
     const nextNum = String(data.length + 1).padStart(3, '0');
+    setEditingCcms(null);
     setAddForm({
       ...defaultFormData,
       uid: `CCMS-W${nextNum}`,
@@ -172,27 +175,60 @@ export default function CCMSList() {
     setShowAddModal(true);
   };
 
-  const handleCreate = async (e) => {
+  const openEditModal = (c) => {
+    setEditingCcms(c);
+    setAddForm({
+      ...defaultFormData,
+      uid: c.uid || '',
+      name: c.name || '',
+      ward_id: c.ward_id ? String(c.ward_id) : '',
+      street_id: c.street_id ? String(c.street_id) : '',
+      latitude: c.latitude != null ? String(c.latitude) : '',
+      longitude: c.longitude != null ? String(c.longitude) : '',
+      panel_capacity_kva: c.panel_capacity_kva != null ? String(c.panel_capacity_kva) : '',
+      status: c.status || 'active',
+      notes: c.notes || '',
+    });
+    setAddError('');
+    setShowAddModal(true);
+  };
+
+  const handleSaveStation = async (e) => {
     e.preventDefault();
     setSavingAdd(true);
     setAddError('');
     try {
-      await createCCMS({
-        ...addForm,
-        ward_id: parseInt(addForm.ward_id, 10),
-        street_id: addForm.street_id ? parseInt(addForm.street_id, 10) : null,
-        latitude: parseFloat(addForm.latitude) || null,
-        longitude: parseFloat(addForm.longitude) || null,
-        panel_capacity_kva: parseFloat(addForm.panel_capacity_kva) || null,
-        on_offset_minutes: parseInt(addForm.on_offset_minutes, 10) || 0,
-        off_offset_minutes: parseInt(addForm.off_offset_minutes, 10) || 0,
-        energy_rate_kwh: parseFloat(addForm.energy_rate_kwh) || 8.50,
-        dim_level: parseInt(addForm.dim_level, 10) || 100,
-      });
+      if (editingCcms) {
+        await updateCCMS(editingCcms.id, {
+          uid: addForm.uid.trim(),
+          name: addForm.name.trim(),
+          ward_id: parseInt(addForm.ward_id, 10),
+          street_id: addForm.street_id ? parseInt(addForm.street_id, 10) : null,
+          latitude: addForm.latitude !== '' ? parseFloat(addForm.latitude) : null,
+          longitude: addForm.longitude !== '' ? parseFloat(addForm.longitude) : null,
+          panel_capacity_kva: addForm.panel_capacity_kva !== '' ? parseFloat(addForm.panel_capacity_kva) : null,
+          status: addForm.status || 'active',
+          notes: addForm.notes || '',
+        });
+      } else {
+        await createCCMS({
+          ...addForm,
+          ward_id: parseInt(addForm.ward_id, 10),
+          street_id: addForm.street_id ? parseInt(addForm.street_id, 10) : null,
+          latitude: parseFloat(addForm.latitude) || null,
+          longitude: parseFloat(addForm.longitude) || null,
+          panel_capacity_kva: parseFloat(addForm.panel_capacity_kva) || null,
+          on_offset_minutes: parseInt(addForm.on_offset_minutes, 10) || 0,
+          off_offset_minutes: parseInt(addForm.off_offset_minutes, 10) || 0,
+          energy_rate_kwh: parseFloat(addForm.energy_rate_kwh) || 8.50,
+          dim_level: parseInt(addForm.dim_level, 10) || 100,
+        });
+      }
       setShowAddModal(false);
+      setEditingCcms(null);
       load();
     } catch (err) {
-      setAddError(err.response?.data?.error || err.message || 'Failed to create CCMS station');
+      setAddError(err.response?.data?.error || err.message || `Failed to ${editingCcms ? 'update' : 'create'} CCMS station`);
     }
     setSavingAdd(false);
   };
@@ -400,6 +436,13 @@ export default function CCMSList() {
                   <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                       <button
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => openEditModal(c)}
+                        title="Edit CCMS Station"
+                      >
+                        <Pencil size={13} /> Edit
+                      </button>
+                      <button
                         className="btn btn-primary btn-sm"
                         onClick={() => navigate(`/ccms/${c.id}`)}
                         title="Open CCMS Dashboard"
@@ -416,11 +459,11 @@ export default function CCMSList() {
       )}
 
       {/* ══════════════════════════════════════════════════════════════
-          1. ADD CCMS STATION MODAL (Provisioning new station)
+          1. ADD / EDIT CCMS STATION MODAL
          ══════════════════════════════════════════════════════════════ */}
       <Modal
         open={showAddModal}
-        onClose={() => setShowAddModal(false)}
+        onClose={() => { setShowAddModal(false); setEditingCcms(null); }}
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{
@@ -428,12 +471,16 @@ export default function CCMSList() {
               background: 'var(--grad-brand)', display: 'flex',
               alignItems: 'center', justifyContent: 'center', color: '#fff'
             }}>
-              <Plus size={18} />
+              {editingCcms ? <Pencil size={16} /> : <Plus size={18} />}
             </div>
             <div>
-              <div style={{ fontSize: 16, fontWeight: 700 }}>Add New CCMS Station</div>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>
+                {editingCcms ? `Edit CCMS Station — ${editingCcms.uid}` : 'Add New CCMS Station'}
+              </div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>
-                Provision new three-phase feeder panel into city grid
+                {editingCcms
+                  ? 'Update station identity, jurisdiction, coordinates & electrical capacity'
+                  : 'Provision new three-phase feeder panel into city grid'}
               </div>
             </div>
           </div>
@@ -460,7 +507,7 @@ export default function CCMSList() {
           </div>
         )}
 
-        <form onSubmit={handleCreate}>
+        <form onSubmit={handleSaveStation}>
           {/* Station Identity */}
           <div className="form-section">
             <div className="form-section-header">
@@ -593,6 +640,20 @@ export default function CCMSList() {
                   onChange={(e) => setAddForm((f) => ({ ...f, panel_capacity_kva: e.target.value }))}
                 />
               </div>
+              {editingCcms && (
+                <div className="form-group">
+                  <label className="form-label">Station Status</label>
+                  <select
+                    className="form-select"
+                    value={addForm.status || 'active'}
+                    onChange={(e) => setAddForm((f) => ({ ...f, status: e.target.value }))}
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="fault">Fault</option>
+                  </select>
+                </div>
+              )}
             </div>
           </div>
 
@@ -601,7 +662,7 @@ export default function CCMSList() {
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={() => setShowAddModal(false)}
+              onClick={() => { setShowAddModal(false); setEditingCcms(null); }}
               disabled={savingAdd}
             >
               Cancel
@@ -609,11 +670,11 @@ export default function CCMSList() {
             <button type="submit" className="btn btn-primary" disabled={savingAdd}>
               {savingAdd ? (
                 <>
-                  <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> Adding…
+                  <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} /> {editingCcms ? 'Saving…' : 'Adding…'}
                 </>
               ) : (
                 <>
-                  <Check size={14} /> Provision CCMS Station
+                  <Check size={14} /> {editingCcms ? 'Save Changes' : 'Provision CCMS Station'}
                 </>
               )}
             </button>

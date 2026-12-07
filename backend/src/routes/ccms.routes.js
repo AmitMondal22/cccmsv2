@@ -361,7 +361,11 @@ export default async function ccmsRoutes(fastify, opts) {
     const ccms = await CCMS.findByPk(req.params.id);
     if (!ccms) return reply.status(404).send({ error: 'CCMS not found' });
     const oldState = {
+      uid: ccms.uid,
       name: ccms.name,
+      ward_id: ccms.ward_id,
+      street_id: ccms.street_id,
+      status: ccms.status,
       schedule_mode: ccms.schedule_mode,
       on_offset_minutes: ccms.on_offset_minutes,
       off_offset_minutes: ccms.off_offset_minutes,
@@ -373,8 +377,13 @@ export default async function ccmsRoutes(fastify, opts) {
       dim_level: ccms.dim_level,
       latitude: ccms.latitude,
       longitude: ccms.longitude,
+      notes: ccms.notes,
     };
-    await ccms.update(req.body);
+    try {
+      await ccms.update(req.body);
+    } catch (err) {
+      return reply.status(400).send({ error: err.errors?.[0]?.message || err.message || 'Failed to update CCMS' });
+    }
 
     try {
       const changedKeys = Object.keys(req.body).filter(k => req.body[k] !== undefined);

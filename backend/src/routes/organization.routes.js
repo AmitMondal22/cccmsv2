@@ -319,6 +319,7 @@ export default async function organizationRoutes(fastify, opts) {
           id: c.id,
           uid: c.uid,
           name: c.name,
+          street_id: c.street_id || null,
           connectivity_status: c.connectivity_status,
         })),
         streets: (ward.streets || []).map((street) => ({

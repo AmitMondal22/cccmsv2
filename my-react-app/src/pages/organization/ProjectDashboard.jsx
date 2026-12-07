@@ -915,14 +915,19 @@ export default function ProjectDashboard({ mode = 'project' }) {
             );
           });
 
-        const renderCcmsNode = (c, indent) => {
-          const cKey = `ccms-${c.id}`;
-          const isOpen = treeExpanded[cKey] === true;
-          const cDevs = devices.filter(d => String(d.ccms_id) === String(c.id));
-          const isSel = String(treeSelection.ccmsId) === String(c.id) && !treeSelection.phase;
+        const renderCcmsNode = (c, scopedDevs, indent, streetIdFilter = null) => {
+          const cKey = `ccms-${streetIdFilter || 'ward'}-${c.id}`;
+          const isOpen = treeExpanded[cKey] !== false;
+          const cDevs = (scopedDevs || []).filter(d => String(d.ccms_id) === String(c.id));
+          const isSel = String(treeSelection.ccmsId) === String(c.id) &&
+            !treeSelection.phase &&
+            (!streetIdFilter || String(treeSelection.streetId) === String(streetIdFilter));
           return (
             <div key={cKey}>
-              <div onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(c.id) })} style={navRowStyle(isSel, indent)}>
+              <div
+                onClick={() => setTreeSelection({ ...emptySel, ...(streetIdFilter ? { streetId: streetIdFilter } : {}), ccmsId: String(c.id) })}
+                style={navRowStyle(isSel, indent)}
+              >
                 <span style={labelStyle}>
                   {renderChevron(cKey, isOpen)}
                   <Server size={13} color="#2563eb" style={{ flexShrink: 0 }} />
@@ -934,13 +939,15 @@ export default function ProjectDashboard({ mode = 'project' }) {
                 <div>
                   {phaseMeta.map((pm) => {
                     const phKey = `${cKey}-ph-${pm.key}`;
-                    const phOpen = treeExpanded[phKey] === true;
+                    const phOpen = treeExpanded[phKey] !== false;
                     const phDevs = cDevs.filter(d => (d.phase || 'R') === pm.key);
-                    const isPhSel = String(treeSelection.ccmsId) === String(c.id) && treeSelection.phase === pm.key;
+                    const isPhSel = String(treeSelection.ccmsId) === String(c.id) &&
+                      treeSelection.phase === pm.key &&
+                      (!streetIdFilter || String(treeSelection.streetId) === String(streetIdFilter));
                     return (
                       <div key={phKey}>
                         <div
-                          onClick={() => setTreeSelection({ ...emptySel, ccmsId: String(c.id), phase: pm.key })}
+                          onClick={() => setTreeSelection({ ...emptySel, ...(streetIdFilter ? { streetId: streetIdFilter } : {}), ccmsId: String(c.id), phase: pm.key })}
                           style={{ ...navRowStyle(isPhSel, indent + 14), fontSize: 12, paddingTop: 4, paddingBottom: 4 }}
                         >
                           <span style={labelStyle}>
@@ -960,22 +967,52 @@ export default function ProjectDashboard({ mode = 'project' }) {
           );
         };
 
-        const renderStreetNode = (s, indent) => {
+        const renderStreetChildren = (s, wardCcmsUnits, indent) => {
+          const sDevs = s.devices || [];
+          const streetCcms = (wardCcmsUnits || []).filter(
+            (c) => String(c.street_id) === String(s.id) || sDevs.some(d => String(d.ccms_id) === String(c.id))
+          );
+          const ccmsIdSet = new Set(streetCcms.map(c => String(c.id)));
+          const directDevs = sDevs.filter(d => !d.ccms_id || !ccmsIdSet.has(String(d.ccms_id)));
+          return (
+            <>
+              {streetCcms.map((c) => renderCcmsNode(c, sDevs, indent, s.id))}
+              {renderDeviceRows(directDevs, indent)}
+            </>
+          );
+        };
+
+        const renderStreetNode = (s, wardCcmsUnits, indent) => {
           const sKey = `street-${s.id}`;
           const isOpen = treeExpanded[sKey] !== false;
           const sDevs = s.devices || [];
-          const isSel = String(treeSelection.streetId) === String(s.id);
+          const hasChildren = sDevs.length > 0 || (wardCcmsUnits || []).some(c => String(c.street_id) === String(s.id));
+          const isSel = String(treeSelection.streetId) === String(s.id) && !treeSelection.ccmsId;
           return (
             <div key={sKey}>
               <div onClick={() => setTreeSelection({ ...emptySel, streetId: s.id })} style={navRowStyle(isSel, indent)}>
                 <span style={labelStyle}>
-                  {sDevs.length > 0 ? renderChevron(sKey, isOpen) : <span style={{ width: 13 }} />}
+                  {hasChildren ? renderChevron(sKey, isOpen) : <span style={{ width: 13 }} />}
                   <Route size={13} color="#10b981" style={{ flexShrink: 0 }} />
                   <span style={textEllipsis}>{s.name}</span>
                 </span>
                 <span style={countStyle}>{sDevs.length}</span>
               </div>
-              {isOpen && renderDeviceRows(sDevs, indent + 14)}
+              {isOpen && renderStreetChildren(s, wardCcmsUnits, indent + 14)}
+            </div>
+          );
+        };
+
+        const renderWardChildren = (w, indent) => {
+          const wStreets = w.streets || [];
+          const wCcms = w.ccmsUnits || [];
+          const orphanCcms = wCcms.filter(
+            (c) => !c.street_id && !wStreets.some(s => (s.devices || []).some(d => String(d.ccms_id) === String(c.id)))
+          );
+          return (
+            <div>
+              {wStreets.map((s) => renderStreetNode(s, wCcms, indent))}
+              {orphanCcms.map((c) => renderCcmsNode(c, [], indent))}
             </div>
           );
         };
@@ -996,12 +1033,7 @@ export default function ProjectDashboard({ mode = 'project' }) {
                 </span>
                 <span style={countStyle}>{wCount}</span>
               </div>
-              {isOpen && (
-                <div>
-                  {(w.ccmsUnits || []).map((c) => renderCcmsNode(c, indent + 14))}
-                  {(w.streets || []).map((s) => renderStreetNode(s, indent + 14))}
-                </div>
-              )}
+              {isOpen && renderWardChildren(w, indent + 14)}
             </div>
           );
         };
@@ -1048,23 +1080,22 @@ export default function ProjectDashboard({ mode = 'project' }) {
 
         const renderRootBranch = () => {
           if (isStreet) {
-            const streetDevs = hierarchyTree[0]?.wards?.[0]?.streets?.[0]?.devices || devices;
-            return (
-              <>
-                {ccmsList.map((c) => renderCcmsNode(c, 0))}
-                {renderDeviceRows(streetDevs, 0)}
-              </>
-            );
+            const wardNode = hierarchyTree[0]?.wards?.[0];
+            const streetNode = wardNode?.streets?.[0];
+            if (!streetNode) {
+              return (
+                <>
+                  {ccmsList.map((c) => renderCcmsNode(c, devices, 0))}
+                  {renderDeviceRows(devices.filter(d => !d.ccms_id), 0)}
+                </>
+              );
+            }
+            return renderStreetChildren(streetNode, wardNode?.ccmsUnits || ccmsList, 0);
           }
           if (isWard) {
             const w = hierarchyTree[0]?.wards?.[0];
             if (!w) return null;
-            return (
-              <>
-                {(w.ccmsUnits || []).map((c) => renderCcmsNode(c, 0))}
-                {(w.streets || []).map((s) => renderStreetNode(s, 0))}
-              </>
-            );
+            return renderWardChildren(w, 0);
           }
           if (isZone) {
             return (hierarchyTree[0]?.wards || []).map((w) => renderWardNode(w, 0));
