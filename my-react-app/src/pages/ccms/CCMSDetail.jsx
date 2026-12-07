@@ -308,7 +308,6 @@ export default function CCMSDetail() {
   const [cmdOk, setCmdOk] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
   const [savingCtrl, setSavingCtrl] = useState(false);
-  const [modeCooldown, setModeCooldown] = useState(0);
   const [operateCooldown, setOperateCooldown] = useState(0);
 
   // Filter for assets
@@ -557,14 +556,6 @@ export default function CCMSDetail() {
   }, [liveStreaming, loadCCMS, loadTelemetry]);
 
   useEffect(() => {
-    if (modeCooldown <= 0) return undefined;
-    const timer = setInterval(() => {
-      setModeCooldown((prev) => (prev > 1 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [modeCooldown]);
-
-  useEffect(() => {
     if (operateCooldown <= 0) return undefined;
     const timer = setInterval(() => {
       setOperateCooldown((prev) => (prev > 1 ? prev - 1 : 0));
@@ -608,7 +599,7 @@ export default function CCMSDetail() {
 
   const handleMasterToggle = (val) => {
     if (operateCooldown > 0 || executing) return;
-    setOperateCooldown(10);
+    setOperateCooldown(5);
     const p = { R: val, Y: val, B: val };
     setPhaseStates(p);
     sendControl('manual', p, dimLevel);
@@ -1051,11 +1042,6 @@ export default function CCMSDetail() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
                   <Settings size={18} color="#2563eb" /> Operating Mode
                 </div>
-                {modeCooldown > 0 && (
-                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '2px 8px', borderRadius: 999 }}>
-                    Wait {modeCooldown}s
-                  </span>
-                )}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1066,15 +1052,11 @@ export default function CCMSDetail() {
                 ].map((m) => {
                   const Icon = m.icon;
                   const active = controlMode === m.key;
-                  const disabled = modeCooldown > 0;
                   return (
                     <button
                       key={m.key}
                       type="button"
-                      disabled={disabled}
                       onClick={() => {
-                        if (disabled) return;
-                        setModeCooldown(10);
                         setControlMode(m.key);
                         handleSaveSchedule({ mode: m.key, schedule_mode: m.key });
                       }}
@@ -1085,8 +1067,7 @@ export default function CCMSDetail() {
                         padding: '12px 14px',
                         borderRadius: 10,
                         textAlign: 'left',
-                        cursor: disabled ? 'not-allowed' : 'pointer',
-                        opacity: disabled ? 0.6 : 1,
+                        cursor: 'pointer',
                         border: active ? '1.5px solid #2563eb' : '1px solid var(--border)',
                         background: active ? 'rgba(37,99,235,0.08)' : 'var(--bg-secondary)',
                       }}
