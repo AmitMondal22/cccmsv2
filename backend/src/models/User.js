@@ -13,6 +13,8 @@ const User = sequelize.define('User', {
   // Scope for RBAC
   scope_type: { type: DataTypes.ENUM('global', 'project', 'city', 'zone', 'ward'), defaultValue: 'global' },
   scope_id: { type: DataTypes.INTEGER },
+  custom_role_label: { type: DataTypes.STRING(80) },
+  permissions: { type: DataTypes.JSONB, allowNull: true, defaultValue: null },
   phone: { type: DataTypes.STRING(20) },
   is_active: { type: DataTypes.BOOLEAN, defaultValue: true },
   last_login: { type: DataTypes.DATE },

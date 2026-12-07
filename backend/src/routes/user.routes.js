@@ -16,9 +16,14 @@ export default async function userRoutes(fastify, opts) {
 
   // POST /api/users
   fastify.post('/', { preHandler: [fastify.authenticate] }, async (req, reply) => {
-    const { password, ...rest } = req.body;
+    const { password, permissions, ...rest } = req.body;
     const password_hash = await bcrypt.hash(password || 'Techavo@123', 10);
-    const user = await User.create({ ...rest, password_hash });
+    const user = await User.create({
+      ...rest,
+      email: String(rest.email || '').toLowerCase(),
+      permissions: Array.isArray(permissions) ? permissions : null,
+      password_hash,
+    });
     const { password_hash: _, ...userData } = user.toJSON();
     return reply.status(201).send(userData);
   });
@@ -27,8 +32,12 @@ export default async function userRoutes(fastify, opts) {
   fastify.put('/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
     const user = await User.findByPk(req.params.id);
     if (!user) return reply.status(404).send({ error: 'Not found' });
-    const { password, ...rest } = req.body;
+    const { password, permissions, ...rest } = req.body;
     if (password) rest.password_hash = await bcrypt.hash(password, 10);
+    if (rest.email) rest.email = String(rest.email).toLowerCase();
+    if (permissions !== undefined) {
+      rest.permissions = Array.isArray(permissions) ? permissions : null;
+    }
     await user.update(rest);
     const { password_hash: _, ...userData } = user.toJSON();
     return userData;

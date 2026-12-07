@@ -31,6 +31,8 @@ export default async function authRoutes(fastify, opts) {
       email: user.email,
       name: user.name,
       role: user.role,
+      custom_role_label: user.custom_role_label,
+      permissions: user.permissions,
       scope_type: user.scope_type,
       scope_id: user.scope_id,
     }, { expiresIn: '24h' });
@@ -53,6 +55,8 @@ export default async function authRoutes(fastify, opts) {
         name: user.name,
         email: user.email,
         role: user.role,
+        custom_role_label: user.custom_role_label,
+        permissions: user.permissions,
         scope_type: user.scope_type,
         scope_id: user.scope_id,
       },

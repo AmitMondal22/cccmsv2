@@ -1,4 +1,4 @@
-import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, DCU, CCMS } from '../models/index.js';
+import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, DCU, CCMS, DeviceChangeLog } from '../models/index.js';
 import { Op, fn, col, literal } from 'sequelize';
 import { getResolvedConfig, getSystemDefaults, resetDeviceFaultState } from '../services/faultDetection.service.js';
 
@@ -483,6 +483,44 @@ export default async function deviceRoutes(fastify, opts) {
 
     resetDeviceFaultState(device.uid);
     return { success: true, message: `Baseline reset for device ${device.uid}. Re-learning will begin on next packet.` };
+  });
+
+  // GET /api/devices/:id/change-logs — Device & Light change history
+  fastify.get('/:id/change-logs', { preHandler: [fastify.authenticate] }, async (request, reply) => {
+    const device = await Device.findByPk(request.params.id);
+    if (!device) return reply.status(404).send({ error: 'Device not found' });
+    return DeviceChangeLog.findAll({
+      where: { device_id: device.id },
+      order: [['changed_at', 'DESC']],
+    });
+  });
+
+  // POST /api/devices/:id/change-logs — Record a device or light replacement/change with problem & remarks
+  fastify.post('/:id/change-logs', { preHandler: [fastify.authenticate] }, async (request, reply) => {
+    const device = await Device.findByPk(request.params.id);
+    if (!device) return reply.status(404).send({ error: 'Device not found' });
+
+    const { change_type, problem, remarks, old_details, new_details } = request.body || {};
+    if (!problem || !String(problem).trim()) {
+      return reply.status(400).send({ error: 'Problem description is required' });
+    }
+
+    const entry = await DeviceChangeLog.create({
+      device_id: device.id,
+      device_uid: device.uid,
+      device_name: device.name,
+      ccms_id: device.ccms_id || null,
+      change_type: change_type || 'light_replaced',
+      problem: String(problem).trim(),
+      remarks: remarks ? String(remarks).trim() : null,
+      old_details: old_details ? String(old_details).trim() : null,
+      new_details: new_details ? String(new_details).trim() : null,
+      changed_by_id: request.user?.id || null,
+      changed_by_name: request.user?.name || request.user?.email || 'System',
+      changed_at: new Date(),
+    });
+
+    return reply.status(201).send(entry);
   });
 }
 

@@ -4,6 +4,7 @@ import {
   getDevice, getDeviceTelemetry, getDeviceDiagnostics,
   controlDevice, pingDevice, updateDevice,
   getFaultConfig, saveFaultConfig, restoreFaultDefaults, resetFaultBaseline,
+  getDeviceChangeLogs, createDeviceChangeLog,
 } from '../../api/device.api.js';
 import { getCCMSList } from '../../api/ccms.api.js';
 import { getStreets } from '../../api/organization.api.js';
@@ -43,6 +44,17 @@ export default function DeviceDetail() {
   const navigate = useNavigate();
 
   const [device, setDevice] = useState(null);
+  const [changeLogs, setChangeLogs] = useState([]);
+  const [changeModal, setChangeModal] = useState(false);
+  const [changeForm, setChangeForm] = useState({
+    change_type: 'light_replaced',
+    problem: '',
+    old_details: '',
+    new_details: '',
+    remarks: '',
+  });
+  const [savingChange, setSavingChange] = useState(false);
+  const [changeErr, setChangeErr] = useState('');
   const [telemetry, setTelemetry] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [tickets, setTickets] = useState([]);
@@ -358,6 +370,32 @@ export default function DeviceDetail() {
     } catch (e) { /* ignore */ }
   };
 
+  const fetchChangeLogs = async () => {
+    try {
+      const res = await getDeviceChangeLogs(id);
+      setChangeLogs(Array.isArray(res.data) ? res.data : []);
+    } catch (e) { /* ignore */ }
+  };
+
+  const handleRecordChange = async (e) => {
+    e.preventDefault();
+    if (!changeForm.problem.trim()) {
+      setChangeErr('Please specify which problem occurred.');
+      return;
+    }
+    setSavingChange(true);
+    setChangeErr('');
+    try {
+      await createDeviceChangeLog(id, changeForm);
+      setChangeModal(false);
+      setChangeForm({ change_type: 'light_replaced', problem: '', old_details: '', new_details: '', remarks: '' });
+      fetchChangeLogs();
+    } catch (err) {
+      setChangeErr(err.response?.data?.error || 'Failed to record change');
+    }
+    setSavingChange(false);
+  };
+
   const loadAll = async () => {
 
     await Promise.all([
@@ -367,6 +405,7 @@ export default function DeviceDetail() {
       fetchTickets(),
       fetchDiagnostics(),
       fetchFaultConfig(),
+      fetchChangeLogs(),
     ]);
     setLoading(false);
   };
@@ -628,6 +667,14 @@ export default function DeviceDetail() {
             onClick={openEditModal}
           >
             <Pencil size={14} /> Edit Device
+          </button>
+
+          {/* Record Device / Light Change */}
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => { setChangeErr(''); setChangeModal(true); }}
+          >
+            <Repeat size={14} /> Record Light / Device Change
           </button>
 
           {/* Work Order Action */}
@@ -1127,6 +1174,7 @@ export default function DeviceDetail() {
 
       {/* ── TAB 6: MAINTENANCE ── */}
       {tab === 'Maintenance' && (
+        <>
         <div className="card">
           <div className="card-header">
             <div>
@@ -1177,6 +1225,55 @@ export default function DeviceDetail() {
             </table>
           </div>
         </div>
+
+        {/* Device & Light Change Log History */}
+        <div className="card" style={{ marginTop: 16 }}>
+          <div className="card-header">
+            <div>
+              <div className="card-title">Device &amp; Light Change History ({changeLogs.length})</div>
+              <div className="card-subtitle">Recorded fixture/device replacements, problems, and technician remarks</div>
+            </div>
+            <button className="btn btn-primary btn-sm" onClick={() => { setChangeErr(''); setChangeModal(true); }}>
+              <Plus size={13} /> Record Change
+            </button>
+          </div>
+          <div className="data-table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Changed At (IST)</th>
+                  <th>Change Type</th>
+                  <th>Problem</th>
+                  <th>Old Details</th>
+                  <th>New Details</th>
+                  <th>Remarks</th>
+                  <th>Changed By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {changeLogs.length === 0 && (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
+                      No device or light changes recorded yet.
+                    </td>
+                  </tr>
+                )}
+                {changeLogs.map((cl) => (
+                  <tr key={cl.id}>
+                    <td>{new Date(cl.changed_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</td>
+                    <td><span className="badge badge-info">{(cl.change_type || '').replace(/_/g, ' ')}</span></td>
+                    <td style={{ fontWeight: 700, color: '#ef4444' }}>{cl.problem}</td>
+                    <td className="dim">{cl.old_details || '—'}</td>
+                    <td className="dim">{cl.new_details || '—'}</td>
+                    <td>{cl.remarks || '—'}</td>
+                    <td className="dim">{cl.changed_by_name || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        </>
       )}
 
       {/* ── TAB 7: FAULT CONFIG ── */}
@@ -2153,6 +2250,89 @@ export default function DeviceDetail() {
               </button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={savingEdit}>
                 {savingEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* ── Record Device / Light Change Modal ── */}
+      {changeModal && (
+        <Modal
+          open={changeModal}
+          onClose={() => setChangeModal(false)}
+          title={`Record Light / Device Change — ${device.uid}`}
+        >
+          <form onSubmit={handleRecordChange} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {changeErr && (
+              <div style={{ padding: '8px 12px', borderRadius: 6, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef4444', color: '#ef4444', fontSize: 12 }}>
+                {changeErr}
+              </div>
+            )}
+            <div className="form-group">
+              <label className="form-label">Change Type *</label>
+              <select
+                className="form-select"
+                value={changeForm.change_type}
+                onChange={e => setChangeForm(p => ({ ...p, change_type: e.target.value }))}
+              >
+                <option value="light_replaced">Light Replaced</option>
+                <option value="device_replaced">Device Replaced</option>
+                <option value="controller_changed">Controller Changed</option>
+                <option value="driver_replaced">Driver Replaced</option>
+                <option value="wiring_repaired">Wiring Repaired</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Which Problem Occurred? *</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="e.g., LED module burnt out, Surge damage, Driver fault..."
+                value={changeForm.problem}
+                onChange={e => setChangeForm(p => ({ ...p, problem: e.target.value }))}
+                required
+              />
+            </div>
+            <div className="form-grid">
+              <div className="form-group">
+                <label className="form-label">Old Device / Light Details</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Old serial / wattage / UID"
+                  value={changeForm.old_details}
+                  onChange={e => setChangeForm(p => ({ ...p, old_details: e.target.value }))}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">New Device / Light Details</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="New serial / wattage / UID"
+                  value={changeForm.new_details}
+                  onChange={e => setChangeForm(p => ({ ...p, new_details: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Remarks / Detailed Notes</label>
+              <textarea
+                className="form-input"
+                rows={3}
+                placeholder="Technician remarks, root cause, testing confirmation..."
+                value={changeForm.remarks}
+                onChange={e => setChangeForm(p => ({ ...p, remarks: e.target.value }))}
+              />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setChangeModal(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={savingChange}>
+                {savingChange ? 'Saving...' : 'Save Change Log'}
               </button>
             </div>
           </form>

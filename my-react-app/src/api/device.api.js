@@ -16,3 +16,7 @@ export const saveFaultConfig = (id, data) => client.put(`/devices/${id}/fault-co
 export const restoreFaultDefaults = (id) => client.delete(`/devices/${id}/fault-config`);
 export const resetFaultBaseline = (id) => client.post(`/devices/${id}/fault-config/reset-baseline`);
 
+// Device & Light Change Logs
+export const getDeviceChangeLogs = (id) => client.get(`/devices/${id}/change-logs`);
+export const createDeviceChangeLog = (id, data) => client.post(`/devices/${id}/change-logs`, data);
+

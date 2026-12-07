@@ -1,4 +1,4 @@
-import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, CCMS, CcmsTelemetry } from '../models/index.js';
+import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, CCMS, CcmsTelemetry, DeviceChangeLog } from '../models/index.js';
 import { Op } from 'sequelize';
 
 export default async function reportRoutes(fastify, opts) {
@@ -389,6 +389,33 @@ export default async function reportRoutes(fastify, opts) {
         attributes: ['id', 'uid', 'name'],
       }],
       order: [['created_at', 'DESC']],
+      limit: 1000,
+    });
+  });
+
+  // GET /api/reports/device-changes — Device & Light replacement/change log report
+  fastify.get('/device-changes', { preHandler: [fastify.authenticate] }, async (req) => {
+    const { from, to, device_id, change_type, search } = req.query;
+    const where = {};
+    if (device_id) where.device_id = device_id;
+    if (change_type) where.change_type = change_type;
+    if (from || to) {
+      where.changed_at = {};
+      if (from) where.changed_at[Op.gte] = new Date(from + 'T00:00:00+05:30');
+      if (to) where.changed_at[Op.lte] = new Date(to + 'T23:59:59.999+05:30');
+    }
+    if (search) {
+      where[Op.or] = [
+        { device_uid: { [Op.iLike]: `%${search}%` } },
+        { device_name: { [Op.iLike]: `%${search}%` } },
+        { problem: { [Op.iLike]: `%${search}%` } },
+        { remarks: { [Op.iLike]: `%${search}%` } },
+      ];
+    }
+
+    return DeviceChangeLog.findAll({
+      where,
+      order: [['changed_at', 'DESC']],
       limit: 1000,
     });
   });

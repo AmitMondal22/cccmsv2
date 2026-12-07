@@ -20,6 +20,7 @@ import FotaDeviceJob from './FotaDeviceJob.js';
 import CCMS from './CCMS.js';
 import DCU from './DCU.js';
 import CcmsTelemetry from './CcmsTelemetry.js';
+import DeviceChangeLog from './DeviceChangeLog.js';
 
 // ─── Organization Hierarchy ────────────────────────────────────
 Project.hasMany(City, { foreignKey: 'project_id', as: 'cities' });
@@ -96,6 +97,9 @@ Device.belongsTo(DCU, { foreignKey: 'dcu_id', as: 'dcu', constraints: false });
 CCMS.hasMany(CcmsTelemetry, { foreignKey: 'ccms_id', as: 'telemetry' });
 CcmsTelemetry.belongsTo(CCMS, { foreignKey: 'ccms_id', as: 'ccms' });
 
+Device.hasMany(DeviceChangeLog, { foreignKey: 'device_id', as: 'changeLogs' });
+DeviceChangeLog.belongsTo(Device, { foreignKey: 'device_id', as: 'device' });
+
 export {
   sequelize,
   Project,
@@ -119,4 +123,5 @@ export {
   CCMS,
   DCU,
   CcmsTelemetry,
+  DeviceChangeLog,
 };

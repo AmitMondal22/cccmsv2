@@ -13,8 +13,8 @@ import magikLogo from '../../assets/MAGIK_LIGHTING_transparent.png';
 
 // Direct top-level navigation items (no accordion submenu)
 const topNavItems = [
-  { to: '/',    icon: LayoutDashboard, label: 'Command Center' },
-  { to: '/gis', icon: Map,             label: 'GIS Monitoring' },
+  { to: '/',    icon: LayoutDashboard, label: 'Command Center', permission: 'dashboard' },
+  { to: '/gis', icon: Map,             label: 'GIS Monitoring', permission: 'gis' },
 ];
 
 // Collapsible accordion menu sections
@@ -24,11 +24,11 @@ const accordionGroups = [
     title: 'Location Hierarchy',
     icon: Building2,
     items: [
-      { to: '/org/projects', icon: FolderKanban, label: 'Projects' },
-      { to: '/org/cities',   icon: Globe,        label: 'Cities' },
-      { to: '/org/zones',    icon: Building2,    label: 'Zones' },
-      { to: '/org/wards',    icon: MapPin,       label: 'Wards' },
-      { to: '/org/streets',  icon: Route,        label: 'Streets / Areas' },
+      { to: '/org/projects', icon: FolderKanban, label: 'Projects',        permission: 'location' },
+      { to: '/org/cities',   icon: Globe,        label: 'Cities',          permission: 'location' },
+      { to: '/org/zones',    icon: Building2,    label: 'Zones',           permission: 'location' },
+      { to: '/org/wards',    icon: MapPin,       label: 'Wards',           permission: 'location' },
+      { to: '/org/streets',  icon: Route,        label: 'Streets / Areas', permission: 'location' },
     ],
   },
   {
@@ -36,7 +36,7 @@ const accordionGroups = [
     title: 'CCMS Network',
     icon: Network,
     items: [
-      { to: '/ccms', icon: Network, label: 'CCMS Stations' },
+      { to: '/ccms', icon: Network, label: 'CCMS Stations', permission: 'ccms' },
     ],
   },
   {
@@ -44,10 +44,10 @@ const accordionGroups = [
     title: 'Devices & Telemetry',
     icon: Cpu,
     items: [
-      { to: '/devices',      icon: Cpu,         label: 'All Devices' },
-      { to: '/devices/live', icon: Activity,    label: 'Live Monitoring' },
-      { to: '/devices/diag', icon: Stethoscope, label: 'Device Diagnostics' },
-      { to: '/fota',         icon: Radio,       label: 'FOTA & Firmware' },
+      { to: '/devices',      icon: Cpu,         label: 'All Devices',        permission: 'devices' },
+      { to: '/devices/live', icon: Activity,    label: 'Live Monitoring',    permission: 'devices' },
+      { to: '/devices/diag', icon: Stethoscope, label: 'Device Diagnostics', permission: 'devices' },
+      { to: '/fota',         icon: Radio,       label: 'FOTA & Firmware',    permission: 'devices' },
     ],
   },
   {
@@ -56,8 +56,8 @@ const accordionGroups = [
     icon: Bell,
     badgeKey: 'alerts',
     items: [
-      { to: '/alerts',      icon: AlertTriangle, label: 'Active Faults', badgeKey: 'alerts' },
-      { to: '/alert-rules', icon: Shield,        label: 'Alert Rules' },
+      { to: '/alerts',      icon: AlertTriangle, label: 'Active Faults', badgeKey: 'alerts', permission: 'alerts' },
+      { to: '/alert-rules', icon: Shield,        label: 'Alert Rules',   permission: 'alerts' },
     ],
   },
   {
@@ -65,8 +65,8 @@ const accordionGroups = [
     title: 'Energy & Historical',
     icon: Zap,
     items: [
-      { to: '/energy',    icon: Zap,   label: 'Energy Analytics' },
-      { to: '/run-hours', icon: Clock, label: 'Running Hours' },
+      { to: '/energy',    icon: Zap,   label: 'Energy Analytics', permission: 'energy' },
+      { to: '/run-hours', icon: Clock, label: 'Running Hours',    permission: 'energy' },
     ],
   },
   {
@@ -74,9 +74,9 @@ const accordionGroups = [
     title: 'Maintenance & Jobs',
     icon: Wrench,
     items: [
-      { to: '/maintenance',         icon: Wrench,        label: 'Tickets' },
-      { to: '/maintenance/my-work', icon: ClipboardList, label: 'Technician Jobs' },
-      { to: '/maintenance/history', icon: History,       label: 'Maintenance History' },
+      { to: '/maintenance',         icon: Wrench,        label: 'Tickets',             permission: 'maintenance' },
+      { to: '/maintenance/my-work', icon: ClipboardList, label: 'Technician Jobs',     permission: 'maintenance' },
+      { to: '/maintenance/history', icon: History,       label: 'Maintenance History', permission: 'maintenance' },
     ],
   },
   {
@@ -84,14 +84,15 @@ const accordionGroups = [
     title: 'Reports & Analytics',
     icon: BarChart3,
     items: [
-      { to: '/reports/city',        icon: Globe,         label: 'City Reports' },
-      { to: '/reports/zone',        icon: Building2,     label: 'Zone Reports' },
-      { to: '/reports/ward',        icon: MapPin,        label: 'Ward Reports' },
-      { to: '/reports/ccms',        icon: Network,       label: 'CCMS Reports' },
-      { to: '/reports/device',      icon: FileText,      label: 'Device Reports' },
-      { to: '/reports/energy',      icon: Zap,           label: 'Energy Reports' },
-      { to: '/reports/fault',       icon: AlertTriangle, label: 'Fault Reports' },
-      { to: '/reports/maintenance', icon: Wrench,        label: 'Maintenance Reports' },
+      { to: '/reports/city',           icon: Globe,         label: 'City Reports',          permission: 'reports' },
+      { to: '/reports/zone',           icon: Building2,     label: 'Zone Reports',          permission: 'reports' },
+      { to: '/reports/ward',           icon: MapPin,        label: 'Ward Reports',          permission: 'reports' },
+      { to: '/reports/ccms',           icon: Network,       label: 'CCMS Reports',          permission: 'reports' },
+      { to: '/reports/device',         icon: FileText,      label: 'Device Reports',        permission: 'reports' },
+      { to: '/reports/device-changes', icon: History,       label: 'Device Change Reports', permission: 'reports' },
+      { to: '/reports/energy',         icon: Zap,           label: 'Energy Reports',        permission: 'reports' },
+      { to: '/reports/fault',          icon: AlertTriangle, label: 'Fault Reports',         permission: 'reports' },
+      { to: '/reports/maintenance',    icon: Wrench,        label: 'Maintenance Reports',   permission: 'reports' },
     ],
   },
   {
@@ -99,9 +100,9 @@ const accordionGroups = [
     title: 'Administration',
     icon: Settings,
     items: [
-      { to: '/admin/users',    icon: Users,      label: 'Users & Roles' },
-      { to: '/admin/audit',    icon: ScrollText, label: 'Audit Logs' },
-      { to: '/admin/settings', icon: Settings,   label: 'System Settings' },
+      { to: '/admin/users',    icon: Users,      label: 'Users & Roles',   permission: 'users' },
+      { to: '/admin/audit',    icon: ScrollText, label: 'Audit Logs',      permission: 'admin' },
+      { to: '/admin/settings', icon: Settings,   label: 'System Settings', permission: 'admin' },
     ],
   },
 ];
@@ -159,23 +160,40 @@ function getActiveItemTo(allItems, currentPath, currentSearch) {
 }
 
 export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
-  const { user, logout } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
   const location = useLocation();
+
+  const visibleTopNavItems = useMemo(
+    () => topNavItems.filter(item => hasPermission(item.permission)),
+    [hasPermission]
+  );
+
+  const visibleAccordionGroups = useMemo(
+    () => accordionGroups
+      .map(g => ({ ...g, items: g.items.filter(item => hasPermission(item.permission)) }))
+      .filter(g => g.items.length > 0),
+    [hasPermission]
+  );
+
+  const visibleAllItems = useMemo(
+    () => [...visibleTopNavItems, ...visibleAccordionGroups.flatMap(g => g.items)],
+    [visibleTopNavItems, visibleAccordionGroups]
+  );
 
   // Find the single active item URL
   const activeTo = useMemo(() => {
-    return getActiveItemTo(allNavItems, location.pathname, location.search);
-  }, [location.pathname, location.search]);
+    return getActiveItemTo(visibleAllItems, location.pathname, location.search);
+  }, [visibleAllItems, location.pathname, location.search]);
 
   // Find which accordion section currently owns the active item
   const activeSectionId = useMemo(() => {
-    for (const group of accordionGroups) {
+    for (const group of visibleAccordionGroups) {
       if (group.items.some(item => item.to === activeTo)) {
         return group.id;
       }
     }
     return null;
-  }, [activeTo]);
+  }, [visibleAccordionGroups, activeTo]);
 
   // Accordion mode: ONLY ONE section is open and active at a time
   const [openSection, setOpenSection] = useState(activeSectionId);
@@ -224,7 +242,7 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
       {/* Navigation */}
       <nav className="sidebar-nav">
         {/* Top Direct Items */}
-        {topNavItems.map((item) => {
+        {visibleTopNavItems.map((item) => {
           const Icon = item.icon;
           const active = item.to === activeTo;
           return (
@@ -246,7 +264,7 @@ export default function Sidebar({ collapsed, onExpand, alertCount = 0 }) {
         <div className="sidebar-divider" />
 
         {/* Collapsible Accordion Groups */}
-        {accordionGroups.map((group) => {
+        {visibleAccordionGroups.map((group) => {
           const GroupIcon = group.icon;
           const isOpen = openSection === group.id;
           const hasActiveItem = group.id === activeSectionId;

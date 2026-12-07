@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { login as loginApi, getMe } from '../api/auth.api.js';
+import { hasPermission as checkPermission } from '../utils/permissions.js';
 
 const AuthContext = createContext(null);
 
@@ -17,8 +18,19 @@ export function AuthProvider({ children }) {
         localStorage.removeItem('techavo_token');
         localStorage.removeItem('techavo_user');
       }
+      // Refresh user permissions & profile from backend
+      getMe()
+        .then((res) => {
+          if (res.data) {
+            setUser(res.data);
+            localStorage.setItem('techavo_user', JSON.stringify(res.data));
+          }
+        })
+        .catch(() => {})
+        .finally(() => setLoading(false));
+    } else {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   const login = async (email, password) => {
@@ -36,8 +48,10 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const hasPermission = useCallback((perm) => checkPermission(user, perm), [user]);
+
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading, isAuthenticated: !!user }}>
+    <AuthContext.Provider value={{ user, login, logout, loading, isAuthenticated: !!user, hasPermission }}>
       {children}
     </AuthContext.Provider>
   );

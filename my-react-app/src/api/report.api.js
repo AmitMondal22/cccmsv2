@@ -8,3 +8,4 @@ export const getTelemetryDataReport = (params) => client.get('/reports/telemetry
 export const getDeviceSummaryReport = (params) => client.get('/reports/device-summary', { params });
 export const getCCMSReport = (params) => client.get('/reports/ccms', { params });
 export const getMaintenanceReport = (params) => client.get('/reports/maintenance', { params });
+export const getDeviceChangeReport = (params) => client.get('/reports/device-changes', { params });
