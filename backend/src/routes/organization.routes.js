@@ -219,6 +219,8 @@ export default async function organizationRoutes(fastify, opts) {
         ward_name: loc.ward_name,
         street_id: loc.street_id,
         street_name: loc.street_name,
+        latitude: d.latitude != null ? Number(d.latitude) : null,
+        longitude: d.longitude != null ? Number(d.longitude) : null,
         voltage: Number(d.latestState?.voltage || 0),
         real_power: Number(d.latestState?.real_power || 0),
         connectivity_status: d.connectivity_status,

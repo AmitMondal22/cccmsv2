@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { getProjectDashboard, getCityDashboard, getZoneDashboard, getWardDashboard, getStreetDashboard, getHierarchyHistory } from '../../api/organization.api.js';
 import { exportReportCSV, printOrExportPDFReport } from '../../utils/reportExport.js';
+import HierarchyGISMap from '../../components/gis/HierarchyGISMap.jsx';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell,
@@ -435,6 +436,14 @@ export default function ProjectDashboard({ mode = 'project' }) {
         </button>
         <button
           type="button"
+          className={`tab-btn ${activeTab === 'gis' ? 'active' : ''}`}
+          onClick={() => setActiveTab('gis')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        >
+          <MapPin size={14} /> GIS Monitoring
+        </button>
+        <button
+          type="button"
           className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`}
           onClick={() => setActiveTab('history')}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
@@ -455,6 +464,10 @@ export default function ProjectDashboard({ mode = 'project' }) {
           )}
         </button>
       </div>
+
+      {activeTab === 'gis' && (
+        <HierarchyGISMap devices={devices} ccmsList={ccmsList} title={project?.name || entityLabel} />
+      )}
 
       {activeTab === 'overview' && (
         <>
