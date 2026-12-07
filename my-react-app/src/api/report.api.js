@@ -6,3 +6,5 @@ export const getWardReport = (wardId) => client.get(`/reports/ward/${wardId}`);
 export const getFaultReport = (params) => client.get('/reports/faults', { params });
 export const getTelemetryDataReport = (params) => client.get('/reports/telemetry-data', { params });
 export const getDeviceSummaryReport = (params) => client.get('/reports/device-summary', { params });
+export const getCCMSReport = (params) => client.get('/reports/ccms', { params });
+export const getMaintenanceReport = (params) => client.get('/reports/maintenance', { params });

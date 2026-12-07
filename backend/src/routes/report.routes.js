@@ -1,4 +1,4 @@
-import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project } from '../models/index.js';
+import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, CCMS, CcmsTelemetry } from '../models/index.js';
 import { Op } from 'sequelize';
 
 export default async function reportRoutes(fastify, opts) {
@@ -306,6 +306,89 @@ export default async function reportRoutes(fastify, opts) {
         }]
       }],
       order: [['detected_at', 'DESC']],
+      limit: 1000,
+    });
+  });
+
+  // GET /api/reports/ccms — CCMS feeder panel report with date-range kWh
+  fastify.get('/ccms', { preHandler: [fastify.authenticate] }, async (req) => {
+    const { from, to, ward_id, connectivity_status } = req.query;
+    const where = {};
+    if (ward_id) where.ward_id = ward_id;
+    if (connectivity_status) where.connectivity_status = connectivity_status;
+
+    const ccmsList = await CCMS.findAll({
+      where,
+      include: [{ model: Ward, as: 'ward', include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city' }] }] }],
+      order: [['uid', 'ASC']],
+    });
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const fromDate = new Date((from || todayStr) + 'T00:00:00+05:30');
+    const toDate = new Date((to || todayStr) + 'T23:59:59.999+05:30');
+
+    return Promise.all(
+      ccmsList.map(async (c) => {
+        const [latestTel, rangeRows, deviceCount] = await Promise.all([
+          CcmsTelemetry.findOne({ where: { ccms_id: c.id }, order: [['timestamp', 'DESC']] }),
+          CcmsTelemetry.findAll({
+            where: { ccms_id: c.id, timestamp: { [Op.between]: [fromDate, toDate] } },
+            attributes: ['energy_kwh'],
+            order: [['timestamp', 'ASC']],
+            raw: true,
+          }),
+          Device.count({ where: { ccms_id: c.id, status: 'active' } }),
+        ]);
+
+        let periodKwh = 0;
+        if (rangeRows.length >= 2) {
+          periodKwh = Math.max(0, +(Number(rangeRows[rangeRows.length - 1].energy_kwh || 0) - Number(rangeRows[0].energy_kwh || 0)).toFixed(2));
+        } else if (rangeRows.length === 1) {
+          periodKwh = +(Number(rangeRows[0].energy_kwh || 0)).toFixed(2);
+        }
+
+        return {
+          id: c.id,
+          uid: c.uid,
+          name: c.name,
+          city: c.ward?.zone?.city?.name || '—',
+          zone: c.ward?.zone?.name || '—',
+          ward: c.ward?.name || '—',
+          connectivity_status: c.connectivity_status,
+          schedule_mode: c.schedule_mode,
+          device_count: deviceCount,
+          voltage_avg_ln: latestTel?.voltage_avg_ln ?? 0,
+          current_avg: latestTel?.current_avg ?? 0,
+          active_power_kw: latestTel?.active_power_kw ?? 0,
+          power_factor: latestTel?.power_factor ?? 0,
+          period_kwh: periodKwh,
+          total_kwh: latestTel?.energy_kwh ?? 0,
+          burn_hours: latestTel?.run_hours ?? c.burn_hours ?? 0,
+          last_seen: c.last_seen,
+        };
+      })
+    );
+  });
+
+  // GET /api/reports/maintenance — Maintenance tickets report
+  fastify.get('/maintenance', { preHandler: [fastify.authenticate] }, async (req) => {
+    const { from, to, status, priority } = req.query;
+    const where = {};
+    if (status) where.status = status;
+    if (priority) where.priority = priority;
+    if (from || to) {
+      where.created_at = {};
+      if (from) where.created_at[Op.gte] = new Date(from + 'T00:00:00+05:30');
+      if (to) where.created_at[Op.lte] = new Date(to + 'T23:59:59.999+05:30');
+    }
+
+    return MaintenanceTicket.findAll({
+      where,
+      include: [{
+        model: Device, as: 'device',
+        attributes: ['id', 'uid', 'name'],
+      }],
+      order: [['created_at', 'DESC']],
       limit: 1000,
     });
   });

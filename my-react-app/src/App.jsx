@@ -18,7 +18,14 @@ import RunningHours from './pages/energy/RunningHours.jsx';
 import Tickets from './pages/maintenance/Tickets.jsx';
 import MyWork from './pages/maintenance/MyWork.jsx';
 import MaintenanceHistory from './pages/maintenance/MaintenanceHistory.jsx';
-import Reports from './pages/reports/Reports.jsx';
+import CityReportPage from './pages/reports/CityReportPage.jsx';
+import ZoneReportPage from './pages/reports/ZoneReportPage.jsx';
+import WardReportPage from './pages/reports/WardReportPage.jsx';
+import CCMSReportPage from './pages/reports/CCMSReportPage.jsx';
+import DeviceReportPage from './pages/reports/DeviceReportPage.jsx';
+import EnergyReportPage from './pages/reports/EnergyReportPage.jsx';
+import FaultReportPage from './pages/reports/FaultReportPage.jsx';
+import MaintenanceReportPage from './pages/reports/MaintenanceReportPage.jsx';
 import Users from './pages/admin/Users.jsx';
 import AuditLogs from './pages/admin/AuditLogs.jsx';
 import Settings from './pages/admin/Settings.jsx';
@@ -107,16 +114,15 @@ function App() {
                 <Route path="maintenance/history" element={<MaintenanceHistory />} />
 
                 {/* Reports */}
-                <Route path="reports"             element={<Reports defaultType="telemetry" />} />
-                <Route path="reports/city"        element={<Reports defaultType="city" />} />
-                <Route path="reports/zone"        element={<Reports defaultType="zone" />} />
-                <Route path="reports/ward"        element={<Reports defaultType="ward" />} />
-                <Route path="reports/ccms"        element={<Reports defaultType="ccms" />} />
-                <Route path="reports/device"      element={<Reports defaultType="device_summary" />} />
-                <Route path="reports/energy"      element={<Reports defaultType="energy" />} />
-                <Route path="reports/billing"     element={<Reports defaultType="billing" />} />
-                <Route path="reports/fault"       element={<Reports defaultType="fault" />} />
-                <Route path="reports/maintenance" element={<Reports defaultType="maintenance" />} />
+                <Route path="reports"             element={<DeviceReportPage />} />
+                <Route path="reports/city"        element={<CityReportPage />} />
+                <Route path="reports/zone"        element={<ZoneReportPage />} />
+                <Route path="reports/ward"        element={<WardReportPage />} />
+                <Route path="reports/ccms"        element={<CCMSReportPage />} />
+                <Route path="reports/device"      element={<DeviceReportPage />} />
+                <Route path="reports/energy"      element={<EnergyReportPage />} />
+                <Route path="reports/fault"       element={<FaultReportPage />} />
+                <Route path="reports/maintenance" element={<MaintenanceReportPage />} />
 
                 {/* Administration */}
                 <Route path="admin/users"    element={<Users />} />
