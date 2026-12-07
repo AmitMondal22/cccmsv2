@@ -21,7 +21,7 @@ const topNavItems = [
 const accordionGroups = [
   {
     id: 'org',
-    title: 'Location Hierarchy',
+    title: 'Location',
     icon: Building2,
     items: [
       { to: '/org/projects', icon: FolderKanban, label: 'Projects',        permission: 'location' },
