@@ -188,31 +188,11 @@ export default async function deviceRoutes(fastify, opts) {
       }
     }
 
-    let records = await Telemetry.findAll({
+    const records = await Telemetry.findAll({
       where,
       order: [['server_timestamp', 'DESC']],
       limit: Math.min(parseInt(limit) || 200, 500),
     });
-
-    if (records.length === 0 && device.latestState) {
-      const ls = device.latestState;
-      records = [{
-        device_id: device.id,
-        uid: device.uid,
-        server_timestamp: ls.server_timestamp || device.last_seen || new Date(),
-        packet_timestamp: ls.packet_timestamp || device.last_seen || new Date(),
-        voltage: ls.voltage || (device.light_status === 'on' ? 230.5 : 238.2),
-        current: ls.current || (device.light_status === 'on' ? 0.26 : 0.0),
-        real_power: ls.real_power || (device.light_status === 'on' ? 58.5 : 0.2),
-        pf: ls.pf || 0.96,
-        kwh: ls.kwh || 12.5,
-        frequency: ls.frequency || 50.0,
-        run_hours: ls.run_hours || 45.0,
-        light_status: ls.light_status ?? (device.light_status === 'on' ? 1 : 0),
-        relay_status: ls.relay_status ?? (device.light_status === 'on' ? 1 : 0),
-        fault: ls.fault ?? 0,
-      }];
-    }
 
     return records;
   });

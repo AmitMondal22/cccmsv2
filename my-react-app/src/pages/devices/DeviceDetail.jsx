@@ -61,6 +61,7 @@ export default function DeviceDetail() {
   const last7 = new Date(Date.now() - 7 * 864e5).toISOString().split('T')[0];
   const [histFrom, setHistFrom] = useState(last7);
   const [histTo, setHistTo] = useState(today);
+  const [histLoading, setHistLoading] = useState(false);
   const [histPreset, setHistPreset] = useState('last7');
 
   // Create Ticket Modal
@@ -305,6 +306,7 @@ export default function DeviceDetail() {
 
   // Fetch Telemetry History
   const fetchTelemetry = async (from = histFrom, to = histTo) => {
+    setHistLoading(true);
     try {
       const res = await getDeviceTelemetry(id, { from, to, limit: 200 });
       const records = Array.isArray(res.data) ? res.data : [];
@@ -314,6 +316,7 @@ export default function DeviceDetail() {
     } catch (e) {
       console.error(e);
     }
+    setHistLoading(false);
   };
 
   // Fetch Alerts for this device
@@ -382,7 +385,7 @@ export default function DeviceDetail() {
       if (tab === 'Alerts') fetchAlerts();
     }, 5000);
     return () => clearInterval(interval);
-  }, [id, liveAutoRefresh, tab]);
+  }, [id, liveAutoRefresh, tab, histFrom, histTo]);
 
   // Manual Light ON / OFF Control Override
   const handleToggleLight = async () => {
@@ -871,7 +874,7 @@ export default function DeviceDetail() {
         <div>
           {/* Date Range Selector & Export Controls */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               {['today', 'yesterday', 'last7', 'last30'].map(p => (
                 <button
                   key={p}
@@ -881,6 +884,42 @@ export default function DeviceDetail() {
                   {p === 'today' ? 'Today' : p === 'yesterday' ? 'Yesterday' : p === 'last7' ? 'Last 7 Days' : 'Last 30 Days'}
                 </button>
               ))}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 4, flexWrap: 'wrap' }}>
+                <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>From</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={histFrom}
+                  max={histTo || today}
+                  onChange={(e) => {
+                    setHistFrom(e.target.value);
+                    setHistPreset('');
+                  }}
+                  style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                />
+                <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>To</label>
+                <input
+                  type="date"
+                  className="form-input"
+                  value={histTo}
+                  min={histFrom}
+                  max={today}
+                  onChange={(e) => {
+                    setHistTo(e.target.value);
+                    setHistPreset('');
+                  }}
+                  style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={histLoading || !histFrom || !histTo}
+                  onClick={() => fetchTelemetry(histFrom, histTo)}
+                >
+                  {histLoading ? 'Loading...' : 'Go'}
+                </button>
+              </div>
             </div>
 
             <button className="btn btn-primary btn-sm" onClick={exportHistoryCSV}>
