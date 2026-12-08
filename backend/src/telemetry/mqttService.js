@@ -121,7 +121,11 @@ async function handleCCMSMessage(topic, rawPayload) {
     source: 'mqtt',
   });
 
-  console.log(`📥 [MQTT] Stored telemetry for ${deviceUid} from ${topic} (TOTKW=${data.TOTKW}, TOTKWH=${data.TOTKWH})`);
+  console.log(
+    `📥 [MQTT] Stored telemetry for CCMS id=${ccms.id} uid=${deviceUid} from ${topic} | ` +
+    `VR=${data.VR} VY=${data.VY} VB=${data.VB} | IR=${data.IR} IY=${data.IY} IB=${data.IB} | ` +
+    `TOTKW=${data.TOTKW} TOTKWH=${data.TOTKWH} DO0=${data.DO0} DO1=${data.DO1}`
+  );
 }
 
 export function startMQTTClient() {
@@ -152,9 +156,19 @@ export function startMQTTClient() {
   });
 
   mqttClient.on('message', (topic, message) => {
+    const raw = message.toString('utf8').trim();
+    console.log(`📨 [MQTT] Received on ${topic}: ${raw}`);
     handleCCMSMessage(topic, message).catch((err) => {
       console.error(`❌ [MQTT] Error processing message on ${topic}:`, err.message);
     });
+  });
+
+  mqttClient.on('reconnect', () => {
+    console.log(`🔄 [MQTT] Reconnecting to broker ${brokerUrl}...`);
+  });
+
+  mqttClient.on('offline', () => {
+    console.warn(`⚠️ [MQTT] Client offline`);
   });
 
   mqttClient.on('error', (err) => {
