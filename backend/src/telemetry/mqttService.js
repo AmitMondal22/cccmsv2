@@ -1,4 +1,6 @@
 import mqtt from 'mqtt';
+import dotenv from 'dotenv';
+dotenv.config();
 import { CCMS, CcmsTelemetry, Ward } from '../models/index.js';
 
 let mqttClient = null;
@@ -129,10 +131,17 @@ async function handleCCMSMessage(topic, rawPayload) {
 }
 
 export function startMQTTClient() {
-  const brokerUrl = process.env.MQTT_BROKER_URL || 'mqtt://localhost:1883';
-  const pubTopic = process.env.MQTT_PUB_TOPIC || '/ccmsRTUpub/1/#';
-  const username = process.env.MQTT_USERNAME;
-  const password = process.env.MQTT_PASSWORD;
+  const brokerUrl = process.env.MQTT_BROKER_URL?.trim();
+  const pubTopic = process.env.MQTT_PUB_TOPIC?.trim() || '/ccmsRTUpub/1/#';
+  const username = process.env.MQTT_USERNAME?.trim();
+  const password = process.env.MQTT_PASSWORD?.trim();
+
+  if (!brokerUrl) {
+    console.error('❌ [MQTT] MQTT_BROKER_URL is not set in .env; skipping MQTT connection.');
+    return null;
+  }
+
+  console.log(`🔌 [MQTT] Connecting via .env: broker=${brokerUrl}, topic=${pubTopic}, user=${username || '(none)'}`);
 
   const connectOptions = {
     clientId: `techavo-ccms-backend-${process.pid}`,
