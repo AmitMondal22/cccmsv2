@@ -1,12 +1,12 @@
 import { useNavigate } from 'react-router-dom';
 import { OrgPage } from './OrgPage.jsx';
-import { getStreets, createStreet, updateStreet, getWards } from '../../api/organization.api.js';
+import { getStreets, createStreet, updateStreet, deleteStreet, getWards } from '../../api/organization.api.js';
 
 export default function Streets() {
   const navigate = useNavigate();
 
   return (
-    <OrgPage title="Streets" fetchFn={getStreets} createFn={createStreet} updateFn={updateStreet}
+    <OrgPage title="Streets" fetchFn={getStreets} createFn={createStreet} updateFn={updateStreet} deleteFn={deleteStreet}
       parentLabel="Ward" parentFetchFn={getWards} parentKey="ward_id"
       onView={(row) => navigate(`/org/streets/${row.id}`)}
       columns={[

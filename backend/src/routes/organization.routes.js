@@ -20,7 +20,12 @@ export default async function organizationRoutes(fastify, opts) {
   fastify.delete('/projects/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
     const p = await Project.findByPk(req.params.id);
     if (!p) return reply.status(404).send({ error: 'Not found' });
-    await p.update({ status: 'inactive' }); return { success: true };
+    const childCount = await City.count({ where: { project_id: p.id } });
+    if (childCount > 0) {
+      return reply.status(400).send({ error: `Cannot delete Project "${p.name}" while it has ${childCount} Cit${childCount > 1 ? 'ies' : 'y'}. Delete or reassign them first.` });
+    }
+    await p.destroy();
+    return { success: true };
   });
 
   // Shared include tree & aggregator for Project and City Command-Center dashboards
@@ -543,6 +548,17 @@ export default async function organizationRoutes(fastify, opts) {
     await c.update(req.body); return c;
   });
 
+  fastify.delete('/cities/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const c = await City.findByPk(req.params.id);
+    if (!c) return reply.status(404).send({ error: 'Not found' });
+    const childCount = await Zone.count({ where: { city_id: c.id } });
+    if (childCount > 0) {
+      return reply.status(400).send({ error: `Cannot delete City "${c.name}" while it has ${childCount} Zone(s). Delete them first.` });
+    }
+    await c.destroy();
+    return { success: true };
+  });
+
   // ── Zones ──────────────────────────────────────────────────────
   fastify.get('/zones', { preHandler: [fastify.authenticate] }, async (req) => {
     const where = {};
@@ -559,6 +575,17 @@ export default async function organizationRoutes(fastify, opts) {
     const z = await Zone.findByPk(req.params.id);
     if (!z) return reply.status(404).send({ error: 'Not found' });
     await z.update(req.body); return z;
+  });
+
+  fastify.delete('/zones/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const z = await Zone.findByPk(req.params.id);
+    if (!z) return reply.status(404).send({ error: 'Not found' });
+    const childCount = await Ward.count({ where: { zone_id: z.id } });
+    if (childCount > 0) {
+      return reply.status(400).send({ error: `Cannot delete Zone "${z.name}" while it has ${childCount} Ward(s). Delete them first.` });
+    }
+    await z.destroy();
+    return { success: true };
   });
 
   // ── Wards ──────────────────────────────────────────────────────
@@ -579,6 +606,20 @@ export default async function organizationRoutes(fastify, opts) {
     await w.update(req.body); return w;
   });
 
+  fastify.delete('/wards/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const w = await Ward.findByPk(req.params.id);
+    if (!w) return reply.status(404).send({ error: 'Not found' });
+    const [streetCount, ccmsCount] = await Promise.all([
+      Street.count({ where: { ward_id: w.id } }),
+      CCMS.count({ where: { ward_id: w.id } }),
+    ]);
+    if (streetCount > 0 || ccmsCount > 0) {
+      return reply.status(400).send({ error: `Cannot delete Ward "${w.name}" while it has ${streetCount} Street(s) and ${ccmsCount} CCMS station(s). Remove them first.` });
+    }
+    await w.destroy();
+    return { success: true };
+  });
+
   // ── Streets ────────────────────────────────────────────────────
   fastify.get('/streets', { preHandler: [fastify.authenticate] }, async (req) => {
     const where = {};
@@ -595,6 +636,15 @@ export default async function organizationRoutes(fastify, opts) {
     const s = await Street.findByPk(req.params.id);
     if (!s) return reply.status(404).send({ error: 'Not found' });
     await s.update(req.body); return s;
+  });
+
+  fastify.delete('/streets/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
+    const s = await Street.findByPk(req.params.id);
+    if (!s) return reply.status(404).send({ error: 'Not found' });
+    await Device.update({ street_id: null }, { where: { street_id: s.id } });
+    await CCMS.update({ street_id: null }, { where: { street_id: s.id } });
+    await s.destroy();
+    return { success: true };
   });
 
   // ── Shared Hierarchy History (CCMS + Device last 200 / From-To) ─

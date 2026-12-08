@@ -1,9 +1,10 @@
 // Generic org list page factory
 import { useState, useEffect } from 'react';
 import Modal from '../../components/common/Modal.jsx';
-import { Plus, Edit2, Eye } from 'lucide-react';
+import ConfirmDeleteModal from '../../components/common/ConfirmDeleteModal.jsx';
+import { Plus, Edit2, Eye, Trash2 } from 'lucide-react';
 
-export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formFields, defaultForm, parentLabel, parentFetchFn, parentKey, onView }) {
+export function OrgPage({ title, fetchFn, createFn, updateFn, deleteFn, columns, formFields, defaultForm, parentLabel, parentFetchFn, parentKey, onView }) {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
@@ -11,6 +12,9 @@ export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formField
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [parents, setParents] = useState([]);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState('');
 
   const fetch = async () => {
     try { const res = await fetchFn(); setData(res.data || []); } catch {}
@@ -31,6 +35,20 @@ export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formField
       fetch();
     } catch {}
     setSaving(false);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || !deleteFn) return;
+    setDeleting(true);
+    setDeleteErr('');
+    try {
+      await deleteFn(deleteTarget.id);
+      setDeleteTarget(null);
+      fetch();
+    } catch (err) {
+      setDeleteErr(err.response?.data?.error || `Failed to delete ${title.replace(/s$/, '')}`);
+    }
+    setDeleting(false);
   };
 
   return (
@@ -63,6 +81,15 @@ export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formField
                       <button className="btn btn-secondary btn-sm btn-icon" onClick={() => { setForm({ ...defaultForm, ...row }); setEditing(row.id); setModal(true); }}>
                         <Edit2 size={12} />
                       </button>
+                      {deleteFn && (
+                        <button
+                          className="btn btn-danger btn-sm btn-icon"
+                          onClick={() => { setDeleteErr(''); setDeleteTarget(row); }}
+                          title={`Delete ${row.name || ''}`}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -97,6 +124,17 @@ export function OrgPage({ title, fetchFn, createFn, updateFn, columns, formField
           </div>
         ))}
       </Modal>
+
+      <ConfirmDeleteModal
+        open={!!deleteTarget}
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
+        onConfirm={confirmDelete}
+        title={`Delete ${title.replace(/s$/, '')}`}
+        itemLabel={deleteTarget?.name || ''}
+        description={`This will permanently delete this ${title.replace(/s$/, '').toLowerCase()} record.`}
+        loading={deleting}
+        error={deleteErr}
+      />
     </div>
   );
 }

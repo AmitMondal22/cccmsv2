@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { OrgPage } from './OrgPage.jsx';
-import { getProjects, createProject, updateProject } from '../../api/organization.api.js';
+import { getProjects, createProject, updateProject, deleteProject } from '../../api/organization.api.js';
 
 export default function Projects() {
   const navigate = useNavigate();
@@ -11,6 +11,7 @@ export default function Projects() {
       fetchFn={getProjects}
       createFn={createProject}
       updateFn={updateProject}
+      deleteFn={deleteProject}
       onView={(row) => navigate(`/org/projects/${row.id}`)}
       columns={[
         {

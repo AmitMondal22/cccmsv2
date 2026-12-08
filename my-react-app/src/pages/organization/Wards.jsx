@@ -1,12 +1,12 @@
 import { useNavigate } from 'react-router-dom';
 import { OrgPage } from './OrgPage.jsx';
-import { getWards, createWard, updateWard, getZones } from '../../api/organization.api.js';
+import { getWards, createWard, updateWard, deleteWard, getZones } from '../../api/organization.api.js';
 
 export default function Wards() {
   const navigate = useNavigate();
 
   return (
-    <OrgPage title="Wards" fetchFn={getWards} createFn={createWard} updateFn={updateWard}
+    <OrgPage title="Wards" fetchFn={getWards} createFn={createWard} updateFn={updateWard} deleteFn={deleteWard}
       parentLabel="Zone" parentFetchFn={getZones} parentKey="zone_id"
       onView={(row) => navigate(`/org/wards/${row.id}`)}
       columns={[
