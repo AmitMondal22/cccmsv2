@@ -1,7 +1,12 @@
 import mqtt from 'mqtt';
 import dotenv from 'dotenv';
-dotenv.config();
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { CCMS, CcmsTelemetry, Ward } from '../models/index.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
 
 let mqttClient = null;
 
@@ -144,7 +149,7 @@ export function startMQTTClient() {
   console.log(`🔌 [MQTT] Connecting via .env: broker=${brokerUrl}, topic=${pubTopic}, user=${username || '(none)'}`);
 
   const connectOptions = {
-    clientId: `techavo-ccms-backend-${process.pid}`,
+    clientId: `techavo-ccms-${process.pid}-${Math.random().toString(16).slice(2, 6)}`,
     reconnectPeriod: 5000,
     connectTimeout: 10000,
   };

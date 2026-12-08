@@ -1,4 +1,11 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
 // Enforce Indian Standard Time globally across all server operations & logs
 process.env.TZ = 'Asia/Kolkata';
@@ -8,15 +15,10 @@ import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
-import path from 'path';
-import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { sequelize } from './models/index.js';
 import { startUDPServer, startOfflineDetector } from './telemetry/udpServer.js';
 import { startMQTTClient } from './telemetry/mqttService.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 const uploadsDir = path.join(__dirname, '..', 'uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 const fwUploadsDir = path.join(uploadsDir, 'firmware');
