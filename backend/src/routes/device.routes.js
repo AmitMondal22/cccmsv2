@@ -1,4 +1,4 @@
-import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, DCU, CCMS, DeviceChangeLog } from '../models/index.js';
+import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, DCU, CCMS, DeviceChangeLog, FotaDeviceJob } from '../models/index.js';
 import { Op, fn, col, literal } from 'sequelize';
 import { getResolvedConfig, getSystemDefaults, resetDeviceFaultState } from '../services/faultDetection.service.js';
 
@@ -432,11 +432,17 @@ export default async function deviceRoutes(fastify, opts) {
     }
   });
 
-  // DELETE /api/devices/:id
+  // DELETE /api/devices/:id — delete device and related records
   fastify.delete('/:id', { preHandler: [fastify.authenticate] }, async (request, reply) => {
     const device = await Device.findByPk(request.params.id);
     if (!device) return reply.status(404).send({ error: 'Not found' });
-    await device.update({ status: 'decommissioned' });
+    await FotaDeviceJob.destroy({ where: { device_id: device.id } });
+    await DeviceChangeLog.destroy({ where: { device_id: device.id } });
+    await MaintenanceTicket.destroy({ where: { device_id: device.id } });
+    await Alert.destroy({ where: { device_id: device.id } });
+    await Telemetry.destroy({ where: { device_id: device.id } });
+    await DeviceLatestState.destroy({ where: { device_id: device.id } });
+    await device.destroy();
     return { success: true };
   });
 

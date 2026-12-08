@@ -563,11 +563,19 @@ export default async function ccmsRoutes(fastify, opts) {
     return verification;
   });
 
-  // ── Deactivate CCMS ─────────────────────────────────────────────
+  // ── Delete CCMS ─────────────────────────────────────────────────
   fastify.delete('/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
     const ccms = await CCMS.findByPk(req.params.id);
     if (!ccms) return reply.status(404).send({ error: 'CCMS not found' });
-    await ccms.update({ status: 'inactive' });
+    await Device.update({ ccms_id: null }, { where: { ccms_id: ccms.id } });
+    const dcus = await DCU.findAll({ where: { ccms_id: ccms.id }, attributes: ['id'] });
+    if (dcus.length > 0) {
+      const dcuIds = dcus.map((d) => d.id);
+      await Device.update({ dcu_id: null }, { where: { dcu_id: dcuIds } });
+      await DCU.destroy({ where: { ccms_id: ccms.id } });
+    }
+    await CcmsTelemetry.destroy({ where: { ccms_id: ccms.id } });
+    await ccms.destroy();
     return { success: true };
   });
 

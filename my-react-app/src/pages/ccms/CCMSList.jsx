@@ -5,12 +5,13 @@ import {
   Sun, Clock, Sliders, ChevronRight, MapPin, Server,
   AlertTriangle, CheckCircle, Cpu, Zap, Activity, ArrowRight,
   Filter, X, Check, ShieldAlert, Sparkles, Compass, Settings,
-  History, Pencil
+  History, Pencil, Trash2
 } from 'lucide-react';
 
-import { getCCMSList, createCCMS, updateCCMS, getCCMSActivity } from '../../api/ccms.api.js';
+import { getCCMSList, createCCMS, updateCCMS, deleteCCMS, getCCMSActivity } from '../../api/ccms.api.js';
 import { getWards, getStreets } from '../../api/organization.api.js';
 import Modal from '../../components/common/Modal.jsx';
+import ConfirmDeleteModal from '../../components/common/ConfirmDeleteModal.jsx';
 import CCMSActivityLog from '../../components/ccms/CCMSActivityLog.jsx';
 
 const STATUS_COLOR = {
@@ -31,6 +32,29 @@ const SCHEDULE_ICON = {
 };
 
 function StatCard({ label, value, color, subtext }) {
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState('');
+
+  const handleDelete = (c) => {
+    setDeleteErr('');
+    setDeleteTarget(c);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr('');
+    try {
+      await deleteCCMS(deleteTarget.id);
+      setDeleteTarget(null);
+      load();
+    } catch (err) {
+      setDeleteErr(err.response?.data?.error || 'Failed to delete CCMS station');
+    }
+    setDeleting(false);
+  };
+
   return (
     <div
       style={{
@@ -231,6 +255,29 @@ export default function CCMSList() {
       setAddError(err.response?.data?.error || err.message || `Failed to ${editingCcms ? 'update' : 'create'} CCMS station`);
     }
     setSavingAdd(false);
+  };
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState('');
+
+  const handleDelete = (c) => {
+    setDeleteErr('');
+    setDeleteTarget(c);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr('');
+    try {
+      await deleteCCMS(deleteTarget.id);
+      setDeleteTarget(null);
+      load();
+    } catch (err) {
+      setDeleteErr(err.response?.data?.error || 'Failed to delete CCMS station');
+    }
+    setDeleting(false);
   };
 
   return (
@@ -441,6 +488,13 @@ export default function CCMSList() {
                         title="Edit CCMS Station"
                       >
                         <Pencil size={13} /> Edit
+                      </button>
+                      <button
+                        className="btn btn-danger btn-sm"
+                        onClick={() => handleDelete(c)}
+                        title="Delete CCMS Station"
+                      >
+                        <Trash2 size={13} />
                       </button>
                       <button
                         className="btn btn-primary btn-sm"
@@ -681,6 +735,17 @@ export default function CCMSList() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={!!deleteTarget}
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
+        onConfirm={confirmDelete}
+        title="Delete CCMS Station"
+        itemLabel={deleteTarget ? `${deleteTarget.name} (${deleteTarget.uid})` : ''}
+        description="This will permanently delete this CCMS station and its telemetry. Linked devices will be unmapped."
+        loading={deleting}
+        error={deleteErr}
+      />
     </div>
   );
 }

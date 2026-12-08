@@ -1,16 +1,17 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { getDevices, createDevice } from '../../api/device.api.js';
+import { getDevices, createDevice, deleteDevice } from '../../api/device.api.js';
 import { getCCMSList } from '../../api/ccms.api.js';
 import { getCities, getZones, getWards, getStreets } from '../../api/organization.api.js';
 import DataTable from '../../components/common/DataTable.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import Modal from '../../components/common/Modal.jsx';
+import ConfirmDeleteModal from '../../components/common/ConfirmDeleteModal.jsx';
 import {
   Search, RefreshCw, Plus, Globe, Building2, MapPin, Route,
   CheckCircle2, AlertTriangle, Layers, Network, Cpu, Zap,
   ChevronDown, ChevronRight, Lightbulb, Wifi, WifiOff,
-  LayoutGrid, List, Folder, Server
+  LayoutGrid, List, Folder, Server, Trash2
 } from 'lucide-react';
 import { timeAgo } from '../../utils/date.js';
 import './DeviceList.css';
@@ -307,6 +308,49 @@ export default function DeviceList() {
   };
 
   const pct = (n) => totalCount > 0 ? `${((n / totalCount) * 100).toFixed(1)}%` : '0.0%';
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState('');
+
+  const handleDeleteDevice = (dev, e) => {
+    if (e) e.stopPropagation();
+    setDeleteErr('');
+    setDeleteTarget(dev);
+  };
+
+  const confirmDeleteDevice = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteErr('');
+    try {
+      await deleteDevice(deleteTarget.id);
+      setDeleteTarget(null);
+      fetchDevices();
+    } catch (err) {
+      setDeleteErr(err.response?.data?.error || 'Failed to delete device');
+    }
+    setDeleting(false);
+  };
+
+  const tableColumns = useMemo(() => [
+    ...columns,
+    {
+      key: '_actions',
+      label: 'Actions',
+      sortable: false,
+      render: (_, r) => (
+        <button
+          type="button"
+          className="btn btn-danger btn-sm"
+          onClick={(e) => handleDeleteDevice(r, e)}
+          title={`Delete ${r.uid}`}
+        >
+          <Trash2 size={13} />
+        </button>
+      ),
+    },
+  ], []);
 
   return (
     <div className="dev-page">
@@ -680,7 +724,7 @@ export default function DeviceList() {
                 <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>No devices match your filters.</div>
               ) : viewMode === 'table' ? (
                 <DataTable
-                  columns={columns}
+                  columns={tableColumns}
                   data={filteredDevices}
                   loading={false}
                   total={filteredDevices.length}
@@ -730,6 +774,15 @@ export default function DeviceList() {
                                       <span className={`dev-status-badge ${isOnline ? 'online' : 'offline'}`}>
                                         ● {isOnline ? 'ONLINE' : 'OFFLINE'}
                                       </span>
+                                      <button
+                                        type="button"
+                                        className="btn btn-danger btn-sm"
+                                        style={{ padding: '2px 6px' }}
+                                        onClick={(e) => handleDeleteDevice(dev, e)}
+                                        title={`Delete ${dev.uid}`}
+                                      >
+                                        <Trash2 size={12} />
+                                      </button>
                                     </div>
                                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                       {dev.name}
@@ -996,6 +1049,17 @@ export default function DeviceList() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={!!deleteTarget}
+        onClose={() => { if (!deleting) setDeleteTarget(null); }}
+        onConfirm={confirmDeleteDevice}
+        title="Delete Device"
+        itemLabel={deleteTarget ? `${deleteTarget.uid}${deleteTarget.name ? ` (${deleteTarget.name})` : ''}` : ''}
+        description="This will permanently delete this device along with its telemetry, alerts, and change logs."
+        loading={deleting}
+        error={deleteErr}
+      />
     </div>
   );
 }
