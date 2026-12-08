@@ -322,7 +322,7 @@ export default function GISMonitoring() {
       return;
     }
 
-    const matched = devices.filter(d => String(d.ccms_id || d.dcu?.ccms_id || '') === String(ccmsId));
+    const matched = devices.filter(d => String(d.ccms_id || '') === String(ccmsId));
     const ccmsObj = ccmsList.find(c => String(c.id) === String(ccmsId));
     const validMatched = matched.filter(d => d.latitude && d.longitude);
     if (validMatched.length > 0) {
@@ -393,7 +393,7 @@ export default function GISMonitoring() {
           if (selectedStreet && String(d.street_id) !== String(selectedStreet)) return false;
           return true;
         })
-        .map(d => String(d.ccms_id || d.dcu?.ccms_id || ''))
+        .map(d => String(d.ccms_id || ''))
         .filter(Boolean)
     );
     return ccmsList.filter(c => matchingCcmsIds.has(String(c.id)));
@@ -414,7 +414,7 @@ export default function GISMonitoring() {
       if (selectedZone && String(d.street?.ward?.zone_id) !== String(selectedZone)) return false;
       if (selectedWard && String(d.street?.ward_id) !== String(selectedWard)) return false;
       if (selectedStreet && String(d.street_id) !== String(selectedStreet)) return false;
-      if (selectedCCMS && String(d.ccms_id || d.dcu?.ccms_id || '') !== String(selectedCCMS)) return false;
+      if (selectedCCMS && String(d.ccms_id || '') !== String(selectedCCMS)) return false;
       if (selectedDeviceId && String(d.id) !== String(selectedDeviceId)) return false;
 
       if (statusFilter === 'All') return true;
@@ -496,7 +496,7 @@ export default function GISMonitoring() {
     setSelectedCCMS(idStr);
     setSelectedDeviceId('');
     const matched = devices.filter(
-      (d) => String(d.ccms_id || d.dcu?.ccms_id || '') === idStr && d.latitude && d.longitude
+      (d) => String(d.ccms_id || '') === idStr && d.latitude && d.longitude
     );
     if (matched.length > 0) {
       const latLngs = matched.map((d) => [parseFloat(d.latitude), parseFloat(d.longitude)]);
@@ -603,7 +603,7 @@ export default function GISMonitoring() {
                 const cLng = parseFloat(ccms.longitude);
                 const phaseColors = { R: '#ef4444', Y: '#f59e0b', B: '#3b82f6' };
                 const ccmsDevs = filteredDevices.filter(
-                  d => String(d.ccms_id || d.dcu?.ccms_id || '') === String(ccms.id)
+                  d => String(d.ccms_id || '') === String(ccms.id)
                 );
                 return ['R', 'Y', 'B'].map(ph => {
                   const remaining = ccmsDevs

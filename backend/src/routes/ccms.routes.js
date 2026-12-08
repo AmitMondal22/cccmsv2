@@ -1,4 +1,4 @@
-import { CCMS, DCU, CcmsTelemetry, Ward, Zone, City, Device, DeviceLatestState, Telemetry, AuditLog, Alert } from '../models/index.js';
+import { CCMS, CcmsTelemetry, Ward, Zone, City, Device, DeviceLatestState, Telemetry, AuditLog, Alert } from '../models/index.js';
 import { Op, fn, col, literal } from 'sequelize';
 import { publishCCMSCommand } from '../telemetry/mqttService.js';
 
@@ -31,18 +31,6 @@ export default async function ccmsRoutes(fastify, opts) {
           as: 'ccmsDevices',
           attributes: ['id', 'phase', 'status', 'connectivity_status', 'light_status'],
         },
-        {
-          model: DCU,
-          as: 'dcus',
-          attributes: ['id', 'name', 'status', 'connectivity_status'],
-          include: [
-            {
-              model: Device,
-              as: 'dcuDevices',
-              attributes: ['id', 'phase', 'status', 'connectivity_status', 'light_status'],
-            },
-          ],
-        },
       ],
       order: [['name', 'ASC']],
     });
@@ -52,7 +40,7 @@ export default async function ccmsRoutes(fastify, opts) {
       const cJson = c.toJSON();
       const seenIds = new Set();
       const allDevices = [];
-      for (const dev of [...(cJson.ccmsDevices || []), ...(cJson.dcus || []).flatMap(d => d.dcuDevices || [])]) {
+      for (const dev of (cJson.ccmsDevices || [])) {
         if (!seenIds.has(dev.id)) {
           seenIds.add(dev.id);
           allDevices.push(dev);
@@ -121,17 +109,6 @@ export default async function ccmsRoutes(fastify, opts) {
           as: 'ccmsDevices',
           include: [{ model: DeviceLatestState, as: 'latestState' }],
         },
-        {
-          model: DCU,
-          as: 'dcus',
-          include: [
-            {
-              model: Device,
-              as: 'dcuDevices',
-              include: [{ model: DeviceLatestState, as: 'latestState' }],
-            },
-          ],
-        },
       ],
     });
     if (!ccms) return reply.status(404).send({ error: 'CCMS not found' });
@@ -167,12 +144,6 @@ export default async function ccmsRoutes(fastify, opts) {
 
     (cJson.ccmsDevices || []).forEach(dev => {
       addDevToPhase(dev, `CCMS Phase ${dev.phase || 'R'} Direct`);
-    });
-
-    (cJson.dcus || []).forEach(dcu => {
-      (dcu.dcuDevices || []).forEach(dev => {
-        addDevToPhase(dev, dcu.name, dcu.uid);
-      });
     });
 
     // Phase telemetry readings from latest stored packet (0 if no telemetry received yet)
@@ -837,49 +808,23 @@ export default async function ccmsRoutes(fastify, opts) {
     if (ccmsKwh === 0) ccmsKwh = 1250.50;
 
     // Device-level: sum of active_energy from telemetry for devices in this CCMS
-    const { Telemetry } = await import('../models/index.js');
-    const dcuList = await DCU.findAll({ where: { ccms_id: id }, attributes: ['id', 'name', 'uid'], raw: true });
-    const dcuIdList = dcuList.map(d => d.id);
-
+    const ccmsDevices = await Device.findAll({
+      where: { ccms_id: id },
+      attributes: ['id'],
+      raw: true,
+    });
+    const devIds = ccmsDevices.map(d => d.id);
     let deviceKwh = 0;
-    const dcuBreakdown = [];
-
-    if (dcuIdList.length > 0) {
-      for (const dcu of dcuList) {
-        const dcuDevices = await Device.findAll({
-          where: { dcu_id: dcu.id },
-          attributes: ['id', 'uid', 'name', 'phase'],
-          raw: true,
-        });
-        const devIds = dcuDevices.map(d => d.id);
-
-        let dcuTotal = 0;
-        if (devIds.length > 0) {
-          const res = await Telemetry.findOne({
-            where: { device_id: devIds, recorded_at: { [Op.gte]: from } },
-            attributes: [[fn('SUM', col('active_energy')), 'total_kwh']],
-            raw: true,
-          });
-          dcuTotal = parseFloat(parseFloat(res?.total_kwh || 0).toFixed(2));
-        }
-
-        // Realistic fallback for demonstration if no live packets recorded yet
-        if (dcuTotal === 0 && dcuDevices.length > 0) {
-          dcuTotal = parseFloat((dcuDevices.length * 45.2).toFixed(2));
-        }
-
-        deviceKwh += dcuTotal;
-        dcuBreakdown.push({
-          dcu_id: dcu.id,
-          dcu_name: dcu.name,
-          dcu_uid: dcu.uid,
-          device_count: dcuDevices.length,
-          energy_kwh: dcuTotal,
-        });
+    if (devIds.length > 0) {
+      const res = await Telemetry.findOne({
+        where: { device_id: devIds, server_timestamp: { [Op.gte]: from } },
+        attributes: [[fn('MAX', col('kwh')), 'max_kwh'], [fn('MIN', col('kwh')), 'min_kwh']],
+        raw: true,
+      });
+      if (res?.max_kwh != null && res?.min_kwh != null) {
+        deviceKwh = Math.max(0, parseFloat((res.max_kwh - res.min_kwh).toFixed(2)));
       }
     }
-
-    if (deviceKwh === 0) deviceKwh = 1180.20;
 
     const variance    = parseFloat((ccmsKwh - deviceKwh).toFixed(2));
     const variancePct = ccmsKwh > 0
@@ -894,7 +839,6 @@ export default async function ccmsRoutes(fastify, opts) {
       variance_kwh:  variance,
       variance_pct:  variancePct,
       status:        variancePct > 10 ? 'discrepancy' : 'balanced',
-      dcu_breakdown: dcuBreakdown,
     };
   });
 
@@ -912,17 +856,6 @@ export default async function ccmsRoutes(fastify, opts) {
           model: Device,
           as: 'ccmsDevices',
           include: [{ model: DeviceLatestState, as: 'latestState' }],
-        },
-        {
-          model: DCU,
-          as: 'dcus',
-          include: [
-            {
-              model: Device,
-              as: 'dcuDevices',
-              include: [{ model: DeviceLatestState, as: 'latestState' }],
-            },
-          ],
         },
       ],
     });
@@ -987,12 +920,6 @@ export default async function ccmsRoutes(fastify, opts) {
     (cJson.ccmsDevices || []).forEach((dev, idx) => {
       const p = (dev.phase && ['R', 'Y', 'B'].includes(dev.phase)) ? dev.phase : (['R', 'Y', 'B'][idx % 3]);
       pushHierarchyDev(dev, idx, `CCMS Direct — Phase ${p}`, null);
-    });
-
-    (cJson.dcus || []).forEach((dcu) => {
-      (dcu.dcuDevices || []).forEach((dev, idx) => {
-        pushHierarchyDev(dev, idx, dcu.name, dcu.id);
-      });
     });
 
     const buildPhaseNode = (phaseKey, phaseName, color, v, i, p, pf, switchState) => {
@@ -1185,7 +1112,7 @@ export default async function ccmsRoutes(fastify, opts) {
     const device = await Device.findByPk(deviceId);
     if (!device) return reply.status(404).send({ error: 'Device not found' });
 
-    await device.update({ ccms_id: null, dcu_id: null, phase: null });
+    await device.update({ ccms_id: null, phase: null });
     return { success: true, message: `Device ${device.uid} unmapped from CCMS` };
   });
 }

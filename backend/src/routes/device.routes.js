@@ -1,4 +1,4 @@
-import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, DCU, CCMS, DeviceChangeLog, FotaDeviceJob } from '../models/index.js';
+import { Device, DeviceLatestState, Telemetry, Alert, MaintenanceTicket, Street, Ward, Zone, City, Project, CCMS, DeviceChangeLog, FotaDeviceJob } from '../models/index.js';
 import { Op, fn, col, literal } from 'sequelize';
 import { getResolvedConfig, getSystemDefaults, resetDeviceFaultState } from '../services/faultDetection.service.js';
 
@@ -7,7 +7,7 @@ export default async function deviceRoutes(fastify, opts) {
   fastify.get('/', { preHandler: [fastify.authenticate] }, async (request) => {
     const {
       page = 1, limit = 50, search,
-      city_id, zone_id, ward_id, street_id, project_id, dcu_id, ccms_id, phase, hierarchy,
+      city_id, zone_id, ward_id, street_id, project_id, ccms_id, phase, hierarchy,
       connectivity_status, light_status, health_status, status,
     } = request.query;
 
@@ -16,18 +16,13 @@ export default async function deviceRoutes(fastify, opts) {
     if (connectivity_status) where.connectivity_status = connectivity_status;
     if (light_status) where.light_status = light_status;
     if (health_status) where.health_status = health_status;
-    if (dcu_id) where.dcu_id = dcu_id;
     if (ccms_id) where.ccms_id = ccms_id;
     if (phase) where.phase = phase;
     if (hierarchy === 'normal' || hierarchy === 'ilm') {
       where.ccms_id = null;
-      where.dcu_id = null;
     }
     if (hierarchy === 'ccms') {
-      where[Op.or] = [
-        { ccms_id: { [Op.ne]: null } },
-        { dcu_id: { [Op.ne]: null } },
-      ];
+      where.ccms_id = { [Op.ne]: null };
     }
     if (search) {
       const searchCond = [
@@ -97,19 +92,13 @@ export default async function deviceRoutes(fastify, opts) {
           ],
         },
         {
-          model: DCU,
-          as: 'dcu',
+          model: CCMS,
+          as: 'ccms',
           include: [
             {
-              model: CCMS,
-              as: 'ccms',
-              include: [
-                {
-                  model: Ward,
-                  as: 'ward',
-                  include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city' }] }],
-                },
-              ],
+              model: Ward,
+              as: 'ward',
+              include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city' }] }],
             },
           ],
         },
@@ -138,19 +127,13 @@ export default async function deviceRoutes(fastify, opts) {
           include: [{ model: Ward, as: 'ward', include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city', include: [{ model: Project, as: 'project' }] }] }] }],
         },
         {
-          model: DCU,
-          as: 'dcu',
+          model: CCMS,
+          as: 'ccms',
           include: [
             {
-              model: CCMS,
-              as: 'ccms',
-              include: [
-                {
-                  model: Ward,
-                  as: 'ward',
-                  include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city', include: [{ model: Project, as: 'project' }] }] }],
-                },
-              ],
+              model: Ward,
+              as: 'ward',
+              include: [{ model: Zone, as: 'zone', include: [{ model: City, as: 'city', include: [{ model: Project, as: 'project' }] }] }],
             },
           ],
         },
@@ -414,10 +397,9 @@ export default async function deviceRoutes(fastify, opts) {
 
       const body = { ...request.body };
       if ('ccms_id' in body) body.ccms_id = body.ccms_id ? parseInt(body.ccms_id) : null;
-      if ('dcu_id' in body) body.dcu_id = body.dcu_id ? parseInt(body.dcu_id) : null;
       if ('street_id' in body) body.street_id = body.street_id ? parseInt(body.street_id) : null;
       if ('phase' in body) {
-        body.phase = (body.ccms_id || body.dcu_id) && ['R', 'Y', 'B'].includes(String(body.phase).toUpperCase())
+        body.phase = body.ccms_id && ['R', 'Y', 'B'].includes(String(body.phase).toUpperCase())
           ? String(body.phase).toUpperCase()
           : null;
       }

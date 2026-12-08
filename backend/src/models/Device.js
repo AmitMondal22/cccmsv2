@@ -11,8 +11,6 @@ const Device = sequelize.define('Device', {
   device_type: { type: DataTypes.ENUM('ilm', 'ccms'), defaultValue: 'ilm' },
   // Direct FK to CCMS (3-phase feeder) — null for standalone ILM devices
   ccms_id: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
-  // Optional legacy FK to DCU
-  dcu_id: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
   // Phase mapping for devices under CCMS: 'R', 'Y', or 'B'
   phase: { type: DataTypes.STRING(10), allowNull: true, defaultValue: null },
   latitude: { type: DataTypes.DECIMAL(10, 6) },

@@ -23,8 +23,8 @@ const columns = [
     key: '_hierarchy',
     label: 'Device Type & Hierarchy',
     render: (_, r) => {
-      const parentCcms = r.ccms || r.dcu?.ccms;
-      if (parentCcms || r.dcu) {
+      const parentCcms = r.ccms;
+      if (parentCcms) {
         const phaseColor = r.phase === 'R' ? '#ef4444' : r.phase === 'Y' ? '#f59e0b' : '#3b82f6';
         return (
           <div>
@@ -148,8 +148,8 @@ export default function DeviceList() {
 
   // Global KPI Counts
   const totalCount = data.length;
-  const normalDevices = useMemo(() => data.filter(d => !d.ccms_id && !d.dcu_id), [data]);
-  const ccmsDevices = useMemo(() => data.filter(d => !!d.ccms_id || !!d.dcu_id), [data]);
+  const normalDevices = useMemo(() => data.filter(d => !d.ccms_id), [data]);
+  const ccmsDevices = useMemo(() => data.filter(d => !!d.ccms_id), [data]);
   const onlineCount = useMemo(() => data.filter(d => d.connectivity_status === 'online').length, [data]);
   const offlineCount = useMemo(() => data.filter(d => d.connectivity_status !== 'online').length, [data]);
   const faultCount = useMemo(() => data.filter(d => d.health_status === 'fault' || d.health_status === 'warning').length, [data]);
@@ -176,7 +176,7 @@ export default function DeviceList() {
       });
     });
     ccmsDevices.forEach((dev) => {
-      const parent = dev.ccms || dev.dcu?.ccms;
+      const parent = dev.ccms;
       if (!parent) return;
       const key = String(parent.id);
       if (!map.has(key)) {
@@ -237,7 +237,7 @@ export default function DeviceList() {
   const groupedSections = useMemo(() => {
     const groups = { R: [], Y: [], B: [], ILM: [] };
     filteredDevices.forEach((d) => {
-      if (d.ccms_id || d.dcu_id) {
+      if (d.ccms_id) {
         const p = ['R', 'Y', 'B'].includes(d.phase) ? d.phase : 'R';
         groups[p].push(d);
       } else {

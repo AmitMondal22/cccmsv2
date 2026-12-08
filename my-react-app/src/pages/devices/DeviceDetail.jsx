@@ -110,7 +110,7 @@ export default function DeviceDetail() {
   const openEditModal = async () => {
     if (!device) return;
     setEditError('');
-    const currentCcmsId = device.ccms_id || device.dcu?.ccms_id || '';
+    const currentCcmsId = device.ccms_id || '';
     setEditForm({
       name: device.name || '',
       serial_number: device.serial_number || '',
@@ -566,13 +566,12 @@ export default function DeviceDetail() {
   if (!device) return <div className="empty-state">Device not found</div>;
 
   const s = device.latestState;
-  const isCcmsHierarchy = !!device.dcu;
+  const isCcmsHierarchy = !!device.ccms;
   const streetPath = isCcmsHierarchy ? [
-    device.dcu?.ccms?.ward?.zone?.city?.name || device.street?.ward?.zone?.city?.name,
-    device.dcu?.ccms?.ward?.zone?.name || device.street?.ward?.zone?.name,
-    device.dcu?.ccms?.ward?.name || device.street?.ward?.name,
-    device.dcu?.ccms?.name,
-    device.dcu?.name,
+    device.ccms?.ward?.zone?.city?.name || device.street?.ward?.zone?.city?.name,
+    device.ccms?.ward?.zone?.name || device.street?.ward?.zone?.name,
+    device.ccms?.ward?.name || device.street?.ward?.name,
+    device.ccms?.name,
     device.phase ? `Phase ${device.phase}` : null,
   ].filter(Boolean).join(' → ') : [
     device.street?.ward?.zone?.city?.name,

@@ -173,14 +173,12 @@ export default function CCMSList() {
   });
 
   const totalDevices = data.reduce((s, c) => s + (c.device_count || 0), 0);
-  const totalDcus = data.reduce((s, c) => s + (c.dcus?.length || 0), 0);
   const totalFaults = data.reduce((s, c) => s + (c.active_faults || 0), 0);
 
   const stats = {
     total: data.length,
     online: data.filter((c) => c.connectivity_status === 'online').length,
     fault: totalFaults,
-    dcus: totalDcus,
     devices: totalDevices,
   };
 
@@ -307,7 +305,6 @@ export default function CCMSList() {
       <div style={{ marginBottom: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
         <StatCard label="Total CCMS" value={stats.total} color="#6366f1" icon={<Building2 size={18} />} subtext="Feeder panels" />
         <StatCard label="Online CCMS" value={stats.online} color="#10b981" icon={<Wifi size={18} />} subtext={`${stats.total - stats.online} offline`} />
-        <StatCard label="Total DCUs" value={stats.dcus} color="#f59e0b" icon={<Server size={18} />} subtext="Downstream concentrators" />
         <StatCard label="Mapped Devices" value={stats.devices} color="#3b82f6" icon={<Cpu size={18} />} subtext="Under CCMS network" />
         <StatCard label="Active Faults" value={stats.fault} color="#ef4444" icon={<AlertTriangle size={18} />} subtext="Phase &amp; node alerts" />
       </div>
@@ -386,7 +383,6 @@ export default function CCMSList() {
                 <th>Ward</th>
                 <th>Status</th>
                 <th>Mode</th>
-                <th>DCUs</th>
                 <th>Devices</th>
                 <th>kWh Today</th>
                 <th>Active Faults</th>
@@ -449,11 +445,6 @@ export default function CCMSList() {
                         {c.schedule_mode === 'astronomical' ? 'Astro' : c.schedule_mode}
                       </span>
                     </div>
-                  </td>
-                  <td>
-                    <span className="badge badge-info" style={{ fontWeight: 600 }}>
-                      {c.dcus?.length || 0} DCUs
-                    </span>
                   </td>
                   <td>
                     <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>

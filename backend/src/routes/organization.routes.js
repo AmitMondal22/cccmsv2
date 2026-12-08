@@ -1,4 +1,4 @@
-import { Project, City, Zone, Ward, Street, Device, DeviceLatestState, CCMS, DCU, CcmsTelemetry, Telemetry, Alert, MaintenanceTicket } from '../models/index.js';
+import { Project, City, Zone, Ward, Street, Device, DeviceLatestState, CCMS, CcmsTelemetry, Telemetry, Alert, MaintenanceTicket } from '../models/index.js';
 import { Op } from 'sequelize';
 
 async function deleteStreetsByIds(streetIds) {
@@ -17,11 +17,6 @@ async function deleteWardsByIds(wardIds) {
   if (ccmsList.length > 0) {
     const ccmsIds = ccmsList.map((c) => c.id);
     await Device.update({ ccms_id: null }, { where: { ccms_id: ccmsIds } });
-    const dcus = await DCU.findAll({ where: { ccms_id: ccmsIds }, attributes: ['id'] });
-    if (dcus.length > 0) {
-      await Device.update({ dcu_id: null }, { where: { dcu_id: dcus.map((d) => d.id) } });
-      await DCU.destroy({ where: { ccms_id: ccmsIds } });
-    }
     await CcmsTelemetry.destroy({ where: { ccms_id: ccmsIds } });
     await CCMS.destroy({ where: { id: ccmsIds } });
   }

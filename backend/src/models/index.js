@@ -18,7 +18,6 @@ import FotaCampaign from './FotaCampaign.js';
 import FotaDeviceJob from './FotaDeviceJob.js';
 // ── CCMS Network ─────────────────────────────────────────────────
 import CCMS from './CCMS.js';
-import DCU from './DCU.js';
 import CcmsTelemetry from './CcmsTelemetry.js';
 import DeviceChangeLog from './DeviceChangeLog.js';
 
@@ -88,14 +87,8 @@ CCMS.belongsTo(Ward, { foreignKey: 'ward_id', as: 'ward' });
 Street.hasMany(CCMS, { foreignKey: 'street_id', as: 'streetCcmsUnits', constraints: false });
 CCMS.belongsTo(Street, { foreignKey: 'street_id', as: 'street', constraints: false });
 
-CCMS.hasMany(DCU, { foreignKey: 'ccms_id', as: 'dcus' });
-DCU.belongsTo(CCMS, { foreignKey: 'ccms_id', as: 'ccms' });
-
 CCMS.hasMany(Device, { foreignKey: 'ccms_id', as: 'ccmsDevices', constraints: false });
 Device.belongsTo(CCMS, { foreignKey: 'ccms_id', as: 'ccms', constraints: false });
-
-DCU.hasMany(Device, { foreignKey: 'dcu_id', as: 'dcuDevices', constraints: false });
-Device.belongsTo(DCU, { foreignKey: 'dcu_id', as: 'dcu', constraints: false });
 
 CCMS.hasMany(CcmsTelemetry, { foreignKey: 'ccms_id', as: 'telemetry' });
 CcmsTelemetry.belongsTo(CCMS, { foreignKey: 'ccms_id', as: 'ccms' });
@@ -124,7 +117,6 @@ export {
   FotaDeviceJob,
   // CCMS Network
   CCMS,
-  DCU,
   CcmsTelemetry,
   DeviceChangeLog,
 };
