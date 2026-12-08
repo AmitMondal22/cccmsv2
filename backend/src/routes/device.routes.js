@@ -181,17 +181,18 @@ export default async function deviceRoutes(fastify, opts) {
     if (from || to) {
       where.server_timestamp = {};
       if (from) {
-        where.server_timestamp[Op.gte] = new Date(from.includes('T') ? from : from + 'T00:00:00.000Z');
+        where.server_timestamp[Op.gte] = new Date(from.includes('T') ? from : `${from}T00:00:00.000+05:30`);
       }
       if (to) {
-        where.server_timestamp[Op.lte] = new Date(to.includes('T') ? to : to + 'T23:59:59.999Z');
+        where.server_timestamp[Op.lte] = new Date(to.includes('T') ? to : `${to}T23:59:59.999+05:30`);
       }
     }
 
+    const parsedLimit = limit === 'all' ? 10000 : (parseInt(limit, 10) || (from || to ? 10000 : 200));
     const records = await Telemetry.findAll({
       where,
       order: [['server_timestamp', 'DESC']],
-      limit: Math.min(parseInt(limit) || 200, 500),
+      limit: Math.min(parsedLimit, 10000),
     });
 
     return records;

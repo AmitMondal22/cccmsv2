@@ -320,7 +320,7 @@ export default function DeviceDetail() {
   const fetchTelemetry = async (from = histFrom, to = histTo) => {
     setHistLoading(true);
     try {
-      const res = await getDeviceTelemetry(id, { from, to, limit: 200 });
+      const res = await getDeviceTelemetry(id, { from, to, limit: 'all' });
       const records = Array.isArray(res.data) ? res.data : [];
       // Sort oldest to newest for chronological chart streaming
       const sorted = [...records].sort((a, b) => new Date(a.server_timestamp || a.packet_timestamp) - new Date(b.server_timestamp || b.packet_timestamp));
