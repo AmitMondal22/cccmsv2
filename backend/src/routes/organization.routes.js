@@ -1,5 +1,46 @@
-import { Project, City, Zone, Ward, Street, Device, DeviceLatestState, CCMS, CcmsTelemetry, Telemetry, Alert, MaintenanceTicket } from '../models/index.js';
+import { Project, City, Zone, Ward, Street, Device, DeviceLatestState, CCMS, DCU, CcmsTelemetry, Telemetry, Alert, MaintenanceTicket } from '../models/index.js';
 import { Op } from 'sequelize';
+
+async function deleteStreetsByIds(streetIds) {
+  if (!streetIds.length) return;
+  await Device.update({ street_id: null }, { where: { street_id: streetIds } });
+  await CCMS.update({ street_id: null }, { where: { street_id: streetIds } });
+  await Street.destroy({ where: { id: streetIds } });
+}
+
+async function deleteWardsByIds(wardIds) {
+  if (!wardIds.length) return;
+  const streets = await Street.findAll({ where: { ward_id: wardIds }, attributes: ['id'] });
+  await deleteStreetsByIds(streets.map((s) => s.id));
+
+  const ccmsList = await CCMS.findAll({ where: { ward_id: wardIds }, attributes: ['id'] });
+  if (ccmsList.length > 0) {
+    const ccmsIds = ccmsList.map((c) => c.id);
+    await Device.update({ ccms_id: null }, { where: { ccms_id: ccmsIds } });
+    const dcus = await DCU.findAll({ where: { ccms_id: ccmsIds }, attributes: ['id'] });
+    if (dcus.length > 0) {
+      await Device.update({ dcu_id: null }, { where: { dcu_id: dcus.map((d) => d.id) } });
+      await DCU.destroy({ where: { ccms_id: ccmsIds } });
+    }
+    await CcmsTelemetry.destroy({ where: { ccms_id: ccmsIds } });
+    await CCMS.destroy({ where: { id: ccmsIds } });
+  }
+  await Ward.destroy({ where: { id: wardIds } });
+}
+
+async function deleteZonesByIds(zoneIds) {
+  if (!zoneIds.length) return;
+  const wards = await Ward.findAll({ where: { zone_id: zoneIds }, attributes: ['id'] });
+  await deleteWardsByIds(wards.map((w) => w.id));
+  await Zone.destroy({ where: { id: zoneIds } });
+}
+
+async function deleteCitiesByIds(cityIds) {
+  if (!cityIds.length) return;
+  const zones = await Zone.findAll({ where: { city_id: cityIds }, attributes: ['id'] });
+  await deleteZonesByIds(zones.map((z) => z.id));
+  await City.destroy({ where: { id: cityIds } });
+}
 
 export default async function organizationRoutes(fastify, opts) {
   // ── Projects ───────────────────────────────────────────────────
@@ -20,10 +61,8 @@ export default async function organizationRoutes(fastify, opts) {
   fastify.delete('/projects/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
     const p = await Project.findByPk(req.params.id);
     if (!p) return reply.status(404).send({ error: 'Not found' });
-    const childCount = await City.count({ where: { project_id: p.id } });
-    if (childCount > 0) {
-      return reply.status(400).send({ error: `Cannot delete Project "${p.name}" while it has ${childCount} Cit${childCount > 1 ? 'ies' : 'y'}. Delete or reassign them first.` });
-    }
+    const cities = await City.findAll({ where: { project_id: p.id }, attributes: ['id'] });
+    await deleteCitiesByIds(cities.map((c) => c.id));
     await p.destroy();
     return { success: true };
   });
@@ -551,11 +590,7 @@ export default async function organizationRoutes(fastify, opts) {
   fastify.delete('/cities/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
     const c = await City.findByPk(req.params.id);
     if (!c) return reply.status(404).send({ error: 'Not found' });
-    const childCount = await Zone.count({ where: { city_id: c.id } });
-    if (childCount > 0) {
-      return reply.status(400).send({ error: `Cannot delete City "${c.name}" while it has ${childCount} Zone(s). Delete them first.` });
-    }
-    await c.destroy();
+    await deleteCitiesByIds([c.id]);
     return { success: true };
   });
 
@@ -580,11 +615,7 @@ export default async function organizationRoutes(fastify, opts) {
   fastify.delete('/zones/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
     const z = await Zone.findByPk(req.params.id);
     if (!z) return reply.status(404).send({ error: 'Not found' });
-    const childCount = await Ward.count({ where: { zone_id: z.id } });
-    if (childCount > 0) {
-      return reply.status(400).send({ error: `Cannot delete Zone "${z.name}" while it has ${childCount} Ward(s). Delete them first.` });
-    }
-    await z.destroy();
+    await deleteZonesByIds([z.id]);
     return { success: true };
   });
 
@@ -609,14 +640,7 @@ export default async function organizationRoutes(fastify, opts) {
   fastify.delete('/wards/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
     const w = await Ward.findByPk(req.params.id);
     if (!w) return reply.status(404).send({ error: 'Not found' });
-    const [streetCount, ccmsCount] = await Promise.all([
-      Street.count({ where: { ward_id: w.id } }),
-      CCMS.count({ where: { ward_id: w.id } }),
-    ]);
-    if (streetCount > 0 || ccmsCount > 0) {
-      return reply.status(400).send({ error: `Cannot delete Ward "${w.name}" while it has ${streetCount} Street(s) and ${ccmsCount} CCMS station(s). Remove them first.` });
-    }
-    await w.destroy();
+    await deleteWardsByIds([w.id]);
     return { success: true };
   });
 
@@ -641,9 +665,7 @@ export default async function organizationRoutes(fastify, opts) {
   fastify.delete('/streets/:id', { preHandler: [fastify.authenticate] }, async (req, reply) => {
     const s = await Street.findByPk(req.params.id);
     if (!s) return reply.status(404).send({ error: 'Not found' });
-    await Device.update({ street_id: null }, { where: { street_id: s.id } });
-    await CCMS.update({ street_id: null }, { where: { street_id: s.id } });
-    await s.destroy();
+    await deleteStreetsByIds([s.id]);
     return { success: true };
   });
 
