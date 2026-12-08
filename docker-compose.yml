@@ -27,22 +27,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    env_file:
+      - ./backend/.env
     environment:
       NODE_ENV: production
       DB_HOST: postgres
       DB_PORT: 5432
-      DB_NAME: techavo_ccms
-      DB_USER: ccms_user
-      DB_PASSWORD: ccms_pass
-      PORT: 3001
-      HOST: 0.0.0.0
-      JWT_SECRET: techavo_super_secret_jwt_key_change_in_production
-      UDP_PORT: 9001
-      MQTT_BROKER_URL: ${MQTT_BROKER_URL:-mqtt://localhost:1883}
-      MQTT_USERNAME: ${MQTT_USERNAME:-}
-      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
-      MQTT_PUB_TOPIC: ${MQTT_PUB_TOPIC:-/ccmsRTUpub/1/#}
-      FRONTEND_URL: http://localhost:5173
       TZ: Asia/Kolkata
     ports:
       - "3001:3001"
