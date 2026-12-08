@@ -9,7 +9,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
-import magikLogo from '../../assets/MAGIK_LIGHTING_transparent.png';
+import magikLogo from '../../assets/MAGIK_LIGHTING_transparent.webp';
 
 // Direct top-level navigation items (no accordion submenu)
 const topNavItems = [

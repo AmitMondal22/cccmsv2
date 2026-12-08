@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Eye, EyeOff, Mail, Lock, LogIn, CheckCircle2 } from 'lucide-react';
-import colormagicLogo from '../../assets/colormagic_logo.png';
-import twilightBg from '../../assets/TwilightRoadtotheCity.png';
-import skylineImg from '../../assets/BlueLine-ArtIndianLandmarkSkyline.png';
+import colormagicLogo from '../../assets/colormagic_logo.webp';
+import twilightBg from '../../assets/TwilightRoadtotheCity.webp';
+import skylineImg from '../../assets/BlueLine-ArtIndianLandmarkSkyline.webp';
 import './Login.css';
 
 const HIGHLIGHTS = [
