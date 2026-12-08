@@ -1,20 +1,17 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
-import {
-  Eye, EyeOff, Mail, Lock, LogIn,
-  Activity, SlidersHorizontal, Bell, BarChart3
-} from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock, LogIn, CheckCircle2 } from 'lucide-react';
 import colormagicLogo from '../../assets/colormagic_logo.png';
 import twilightBg from '../../assets/TwilightRoadtotheCity.png';
 import skylineImg from '../../assets/BlueLine-ArtIndianLandmarkSkyline.png';
 import './Login.css';
 
-const FEATURES = [
-  { icon: Activity,          label: 'Real-time\nMonitoring' },
-  { icon: SlidersHorizontal, label: 'Remote\nControl' },
-  { icon: Bell,              label: 'Smart\nAlerts' },
-  { icon: BarChart3,         label: 'Reports &\nAnalytics' },
+const HIGHLIGHTS = [
+  'Live 3-Phase CCMS Feeder Telemetry & Load Balance',
+  'Automated Astronomical, Scheduled & Manual Relay Control',
+  'Interactive Full-Page GIS Map & Location Hierarchy',
+  'Instant Fault Alerts, Energy Analytics & Daily Reports',
 ];
 
 export default function Login() {
@@ -49,6 +46,32 @@ export default function Login() {
 
       {/* Main Content Grid */}
       <div className="magik-login-container">
+        {/* Left Side Hero Content */}
+        <div className="magik-left-hero">
+          <div className="magik-hero-eyebrow">
+            COLORMAGIC · CENTRAL CONTROL &amp; MONITORING
+          </div>
+          <h2 className="magik-hero-heading">
+            Powering Smarter <span>City Streets</span>
+          </h2>
+          <p className="magik-hero-desc">
+            Unified command center for automated street lighting, three-phase feeder panels, real-time telemetry, and city-wide energy optimization.
+          </p>
+          <div className="magik-hero-list">
+            {HIGHLIGHTS.map((text) => (
+              <div key={text} className="magik-hero-list-item">
+                <CheckCircle2 size={17} color="#38bdf8" style={{ flexShrink: 0 }} />
+                <span>{text}</span>
+              </div>
+            ))}
+          </div>
+          <div className="magik-hero-chips">
+            <span>MQTT Live Sync</span>
+            <span>GIS Street View</span>
+            <span>3-Phase Analytics</span>
+          </div>
+        </div>
+
         {/* Login Card */}
         <div className="magik-login-card">
           <img
@@ -132,23 +155,6 @@ export default function Login() {
             alt="Indian Landmark Skyline"
             className="magik-card-skyline"
           />
-        </div>
-
-        {/* Right Feature List */}
-        <div className="magik-features-col">
-          {FEATURES.map((f, idx) => {
-            const Icon = f.icon;
-            return (
-              <div key={idx} className="magik-feature-item">
-                <div className="magik-feature-icon">
-                  <Icon size={24} strokeWidth={1.8} />
-                </div>
-                <div className="magik-feature-label" style={{ whiteSpace: 'pre-line' }}>
-                  {f.label}
-                </div>
-              </div>
-            );
-          })}
         </div>
       </div>
     </div>
